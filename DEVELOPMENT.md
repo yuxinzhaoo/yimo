@@ -19,7 +19,7 @@ npm run dev
 
 ## 连接 Supabase
 
-1. 创建专用 Supabase 项目。在 SQL Editor 中执行 [初始化 SQL](supabase/migrations/001_memories.sql) 一次。不要与其他使用相同 authenticated audience 的应用共享此项目。上线前依次执行 [002](supabase/migrations/002_yimo_source.sql) 和 [003 空间隔离](supabase/migrations/003_agent_spaces.sql)，已执行的迁移跳过。升级前备份。003 生效后旧连接暂停访问，用户需在「连接助手」分配角色，并在编辑记忆时分配空间。
+1. 创建专用 Supabase 项目。在 SQL Editor 中执行 [初始化 SQL](supabase/migrations/001_memories.sql) 一次。不要与其他使用相同 authenticated audience 的应用共享此项目。上线前依次执行 [002](supabase/migrations/002_yimo_source.sql)、[003 空间隔离](supabase/migrations/003_agent_spaces.sql) 和 [004 简历与助手初始化](supabase/migrations/004_profiles.sql)，已执行的迁移跳过。升级前备份。003 生效后旧连接暂停访问，用户需在「连接助手」分配角色，并在编辑记忆时分配空间。
 2. 复制 [环境变量模板](.env.local.example) 到 `.env.local`。填写项目 URL、Publishable Key 和实际站点根地址（无尾斜杠）。不要放入 service_role 或 secret key。改动后重启开发服务。
 3. 在 Authentication 中启用 Email，配置 Site URL。允许登录回调到站点根路径及 /oauth/consent?authorization_id= 后接授权 ID 的路径，限制到自己的确切域名。登录使用一次性邮件链接，生产前配置 SMTP。
 4. 启用 OAuth Server，Authorization Path 设置为 /oauth/consent，支持动态注册的客户端需要打开 Dynamic Client Registration。使用非对称 JWT 签名密钥。站点的 /.well-known/oauth-protected-resource/mcp 指向当前项目的 /auth/v1。MCP 要求含 client_id 的 Supabase OAuth access token，普通网页登录令牌不能调用此接口。
@@ -60,3 +60,10 @@ npm run dev
 - `npm run build:local` 在构建时设置 `YIMO_MODE=local`，将 Next.js standalone 运行目录写入 `dist/web`，并生成独立的 `dist/yimo.cjs` 启动器。不要在 Vercel 设置本地模式。
 - `node dist/yimo.cjs ui` 只监听 `127.0.0.1:8765`，运行时可通过 `YIMO_DB` 指定本机文件。省略 `ui` 即可运行 STDIO，不会启动网页。两端数据库独立。
 - 切换部署模式需要重新构建。离线分发说明见 [Local](LOCAL.md#离线安装)。
+
+
+### 云端简历升级
+
+先在测试库执行 004，验证旧单空间连接和私有记录的隔离，再升级生产库和应用。旧连接默认不开启首次导入。双空间连接写入时必须指定 personal 或 work。授权后从「连接助手」展开「首次导入」可开关导入或复制触发消息。每个客户端每个空间首次提交限 50 条，空批次不标记完成。撤销连接会移除该连接的导入状态。
+
+简历直接编辑 memories。手写条目的助手修改进入 profile_suggestions，用户审阅保存或保留原文。删除会留下按用户区分的正文指纹，跨空间限制 MCP 写回，不能识别语义改写。此机制不追溯迁移前的删除，也不影响用户自己重新录入。SQLite 本地版沿用原有权限和工具。

@@ -363,3 +363,43 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
   color: #69667c;
   cursor: not-allowed;
 }
+
+.agent-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.agent-options button { margin: 0; padding: 14px 6px; }
+.agent-options small { display: block; margin-top: 4px; color: #65627b; }
+.agent-options button[aria-pressed="true"] {
+  background: #f4f2ff;
+  border-color: #6252d9;
+  color: #4837af;
+}
+.agent-guide { margin-top: 22px; overflow-wrap: anywhere; }
+.agent-guide ol { padding-left: 22px; }
+.agent-guide li { margin-bottom: 14px; padding-left: 4px; }
+.agent-guide li::marker { font-weight: 700; color: #5946cd; }
+.agent-guide pre { margin: 10px 0 4px; font-size: 14px; }
+.agent-guide [role="status"] { color: #4939af; font-size: 14px; }
+@media (max-width: 440px) {
+  .agent-options { grid-template-columns: 1fr; gap: 6px; }
+  .agent-options button { display: flex; justify-content: space-between; padding: 10px 14px; }
+  .agent-options small { margin: 0; }
+}
+
+.resume section { max-width: none; margin: 18px 0; }
+.resume h2 { color: #4939af; font-size: 18px; }
+.resume .profile-entry {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 14px 0;
+  border: none;
+  border-top: 1px solid #ecebf4;
+  border-radius: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.profile-entry small { margin-left: 12px; color: #65627b; }
+.profile-entry span { display: block; white-space: pre-wrap; margin-top: 4px; }

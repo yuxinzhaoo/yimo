@@ -13,6 +13,13 @@ test("two MCP clients share a record and reject stale updates", async () => {
     const db = createClient("http://localhost:54321", "mock", {
       global: {
         fetch: async (input, init) => {
+          if (
+            new URL(String(input)).pathname ===
+            "/rest/v1/rpc/suggest_profile_edit"
+          ) {
+            // These entries were created via MCP and do not need user approval.
+            return Response.json(false);
+          }
           const params = new URL(String(input)).searchParams;
           const method = init?.method;
           if (method === "GET") return Response.json([...records.values()]);

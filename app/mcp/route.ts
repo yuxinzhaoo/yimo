@@ -39,7 +39,7 @@ async function dispatch(req: Request) {
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
   const { data: space, error } = await db.rpc("agent_space");
-  if (error || !["personal", "work"].includes(space))
+  if (error || !["personal", "work", "both"].includes(space))
     return Response.json(
       { error: "请在 Yimo 的「连接助手」中分配角色" },
       { status: 403 },

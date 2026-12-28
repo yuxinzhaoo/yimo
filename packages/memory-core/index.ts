@@ -16,7 +16,7 @@ export const identity = {
   id: z.union([z.string().uuid(), z.number().int().positive().safe()]),
   version: z.number().int().positive().safe(),
 };
-// Web only. MCP schemas strip any client-supplied space.
+// The database enforces cloud space access.
 const record = z.object({
   ...fields,
   space: z.enum(["personal", "work"]).nullish(),
@@ -26,7 +26,7 @@ export type Key = z.infer<typeof key>;
 export type Entry = z.infer<typeof record>;
 export type Memory = Entry & Key & { source: string; updated_at: string };
 export interface Store {
-  read(query: string, limit?: number): Promise<Memory[]>;
+  read(query: string, limit?: number, space?: string): Promise<Memory[]>;
   create(entry: Entry, source: string): Promise<Memory>;
   replace(key: Key, entry: Entry, source: string): Promise<Memory>;
   remove(key: Key): Promise<unknown>;
@@ -48,9 +48,9 @@ export const sourceField = text(64).default("MCP");
 export function memoryCore(store: Store, local = false) {
   return {
     list: () => store.read(""),
-    recall(input: unknown) {
+    recall(input: unknown, space?: string) {
       const { query, limit } = z.object(recallSchema(local)).parse(input);
-      return store.read(query, limit);
+      return store.read(query, limit, space);
     },
     save(input: unknown, source = "MCP") {
       const entry = record.parse(input);

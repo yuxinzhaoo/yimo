@@ -41,21 +41,33 @@ const samples = [
 }));
 const tabs = ["记忆库", "连接助手", "设置"];
 type Space = "personal" | "work";
-type Connection = { id: string | number; name: string; space?: Space };
-const spaces = { personal: "个人", work: "工作" };
+type Access = Space | "both";
+type Connection = {
+  id: string | number;
+  name: string;
+  space?: Access;
+  allowImport?: boolean;
+  completed?: Space[];
+};
+const accessOptions: Access[] = local
+  ? ["personal", "work"]
+  : ["personal", "work", "both"];
+const initMessage =
+  "请调用 Yimo 的 get_onboarding，按授权范围整理尚未导入的空间，跳过敏感信息和推测。结合已有简历告诉我你对我的第一印象。";
+const spaces = { personal: "个人", work: "工作", both: "个人和工作" };
 
 function Roles({
   value,
   choose,
   disabled,
 }: {
-  value?: Space;
-  choose: (space: Space) => void;
+  value?: Access;
+  choose: (space: Access) => void;
   disabled: boolean;
 }) {
   return (
     <div className="roles">
-      {(["personal", "work"] as const).map((space) => (
+      {accessOptions.map((space) => (
         <button
           type="button"
           key={space}
@@ -64,17 +76,23 @@ function Roles({
           className={value === space ? "on" : ""}
           onClick={() => choose(space)}
         >
-          {spaces[space]}助手
+          {spaces[space]}空间
         </button>
       ))}
     </div>
   );
 }
 
-async function assign(userId: string, id: string, space: Space) {
+async function assign(
+  userId: string,
+  id: string,
+  space: Access,
+  allowImport = false,
+) {
   const { error } = await db!.from("agent_connections").upsert({
     user_id: userId,
     client_id: id,
+    allow_import: allowImport,
     space,
   });
   if (error) throw error;
@@ -96,14 +114,21 @@ function Connections({ user }: { user: User | null }) {
     if (local) return localChange();
     const grants = await db!.auth.oauth.listGrants();
     if (grants.error) throw grants.error;
-    const roles = await db!.from("agent_connections").select("client_id,space");
+    const roles = await db!
+      .from("agent_connections")
+      .select("client_id,space,allow_import,completed");
     if (roles.error) throw roles.error;
     setItems(
-      (grants.data || []).map(({ client }) => ({
-        id: client.id,
-        name: client.name,
-        space: roles.data.find((r) => r.client_id === client.id)?.space,
-      })),
+      (grants.data || []).map(({ client }) => {
+        const row = roles.data.find((r) => r.client_id === client.id);
+        return {
+          id: client.id,
+          name: client.name,
+          space: row?.space,
+          allowImport: row?.allow_import,
+          completed: row?.completed,
+        };
+      }),
     );
   }
   async function run(task: () => Promise<void>, success = "") {
@@ -125,7 +150,7 @@ function Connections({ user }: { user: User | null }) {
     <section>
       <h2>已连接的助手</h2>
       <p>
-        每个助手只能读取、新建、修改和删除所选空间的记忆。未设置角色时无法访问。切换后请新开对话，已有对话可能保留先前读取的内容。
+        助手只能访问已授权的空间。切换后请新开对话，已有对话可能保留先前读取的内容。
       </p>
       {items.map((item) => (
         <div className="identity" key={item.id}>
@@ -133,10 +158,57 @@ function Connections({ user }: { user: User | null }) {
             <strong>{item.name}</strong>
             <br />
             <small>
-              {item.space ? spaces[item.space] + "空间" : "待分配角色"} ·{" "}
+              {item.space ? spaces[item.space] + "空间" : "待选择空间"} ·{" "}
               {String(item.id).slice(0, 8)}
             </small>
           </div>
+          {!local && item.space && (
+            <details>
+              <summary>首次导入{item.allowImport ? "" : "（已关闭）"}</summary>
+              <p>
+                {(["personal", "work"] as const)
+                  .filter((key) => item.space === "both" || item.space === key)
+                  .map(
+                    (key) =>
+                      spaces[key] +
+                      (item.completed?.includes(key) ? "已完成" : "未导入"),
+                  )
+                  .join(" · ")}
+              </p>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await assign(
+                      user!.id,
+                      String(item.id),
+                      item.space!,
+                      !item.allowImport,
+                    );
+                    await load();
+                  })
+                }
+              >
+                {item.allowImport ? "关闭首次导入" : "允许从助手导入已有信息"}
+              </button>
+              {item.allowImport && (
+                <>
+                  <p>助手没有自动开始？把这句话发给它。</p>
+                  <pre>{initMessage}</pre>
+                  <button
+                    onClick={() =>
+                      run(
+                        () => navigator.clipboard.writeText(initMessage),
+                        "已复制初始化消息",
+                      )
+                    }
+                  >
+                    复制初始化消息
+                  </button>
+                </>
+              )}
+            </details>
+          )}
           <Roles
             value={item.space}
             disabled={busy}
@@ -148,12 +220,12 @@ function Connections({ user }: { user: User | null }) {
                     item.name +
                     " 的访问范围设为" +
                     spaces[space] +
-                    "空间？已有记忆不会移动。",
+                    "空间？已有记忆不会移动。修改后首次导入将关闭。",
                 )
               )
                 return;
               void run(async () => {
-                if (local)
+                if (local && space !== "both")
                   return localChange({ action: "change", id: item.id, space });
                 await assign(user!.id, String(item.id), space);
                 await load();
@@ -212,7 +284,13 @@ function Connections({ user }: { user: User | null }) {
               required
               maxLength={64}
             />
-            <Roles value={role} choose={choose} disabled={busy} />
+            <Roles
+              value={role}
+              choose={(value) => {
+                if (value !== "both") choose(value);
+              }}
+              disabled={busy}
+            />
             <button disabled={busy || !role} className="on">
               生成连接配置
             </button>
@@ -230,15 +308,122 @@ function Connections({ user }: { user: User | null }) {
               </button>
               <details>
                 <summary>配置填在哪里？</summary>
-                <p>旧版 STDIO 连接请重新生成配置。如果是表单，分别填写命令、参数和两个环境变量 YIMO_DB、YIMO_CONNECTION。</p>
-                <p>如果是 JSON，把 yimo-local 这一项加到已有的 mcpServers 里。</p>
+                <p>
+                  旧版 STDIO
+                  连接请重新生成配置。如果是表单，分别填写命令、参数和两个环境变量
+                  YIMO_DB、YIMO_CONNECTION。
+                </p>
+                <p>
+                  如果是 JSON，把 yimo-local 这一项加到已有的 mcpServers 里。
+                </p>
               </details>
-              <p>保存并重新连接，然后问助手「用 yimo-local 查一下我的记忆」。</p>
+              <p>
+                保存并重新连接，然后问助手「用 yimo-local 查一下我的记忆」。
+              </p>
             </>
           )}
         </>
       )}
     </section>
+  );
+}
+
+const endpoint = site + "/mcp";
+const guides = {
+  WorkBuddy: {
+    action: "复制 JSON 配置",
+    start: "复制下方 JSON 配置，粘贴到「添加 MCP」窗口并保存。",
+    value: JSON.stringify(
+      {
+        mcpServers: { "yimo-cloud": { type: "http", url: endpoint } },
+      },
+      null,
+      2,
+    ),
+    next: "启动 yimo-cloud 连接器，核对地址后按提示选择信任或授权。",
+  },
+  Codex: {
+    action: "复制地址",
+    start:
+      "打开 Codex 设置 → Plugins → MCPs，点击 Add 添加 MCP，选择 Streamable HTTP。",
+    value: endpoint,
+    next: "名称填 Yimo，把地址粘贴到 URL。Bearer token 和 Headers 都留空，保存后按提示登录。",
+  },
+  Muse: {
+    action: "复制消息",
+    start: "打开 Muse 聊天窗口，发送下面这句话。",
+    value: `请帮我连接 Yimo 的 MCP 服务，地址是 ${endpoint}。连接后，${initMessage}`,
+    next: "在 Muse 的回复中点击「Connect」。",
+  },
+};
+
+function CloudGuide() {
+  const [agent, select] = useState<keyof typeof guides>();
+  const guide = agent && guides[agent];
+  const [status, report] = useState("");
+  return (
+    <>
+      <h2>连接新助手</h2>
+      <p>选择你正在使用的助手，查看连接步骤。</p>
+      <div className="agent-options" role="group" aria-label="选择助手">
+        {(["WorkBuddy", "Codex", "Muse"] as const).map((name) => (
+          <button
+            key={name}
+            aria-pressed={name === agent}
+            onClick={() => {
+              select(name);
+              report("");
+            }}
+          >
+            <strong>{name}</strong>
+            <small>{guides[name].action}</small>
+          </button>
+        ))}
+      </div>
+      {guide && (
+        <div className="agent-guide" key={agent}>
+          <ol>
+            {agent === "WorkBuddy" && (
+              <>
+                <li>
+                  在 WorkBuddy
+                  左侧打开「专家·技能·连接器」，选择顶部的「连接器」。
+                </li>
+                <li>点击右上角的「自定义连接器」，再点击「添加 MCP」。</li>
+              </>
+            )}
+            <li>
+              {guide.start}
+              <pre>{guide.value}</pre>
+              <button
+                className="on"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(guide.value);
+                    report("已复制");
+                  } catch {
+                    report("请选中上方内容手动复制");
+                  }
+                }}
+              >
+                {guide.action}
+              </button>
+              <span role="status">{status}</span>
+            </li>
+            <li>{guide.next}</li>
+            <li>在 Yimo 授权页选择记忆空间，点击「允许访问」。</li>
+          </ol>
+          <p>回到 {agent}，试着问「用 Yimo 查一下我的记忆」。</p>
+          {agent === "Codex" && (
+            <details>
+              <summary>用 Codex 命令行连接</summary>
+              <pre>codex mcp add yimo --url {endpoint}</pre>
+              如果没有弹出授权页，运行 <code>codex mcp login yimo</code>。
+            </details>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -253,31 +438,7 @@ function Connect() {
   ).replaceAll("Yimo", local ? "yimo-local" : "Yimo");
   return (
     <section>
-      {!local && (
-        <>
-          <h2>连接新助手</h2>
-          <p>1. 在助手的 MCP 设置中，添加远程服务器，粘贴下面的地址。</p>
-          <pre>{site}/mcp</pre>
-          <button
-            onClick={async () => {
-              await navigator.clipboard.writeText(site + "/mcp");
-              copy("地址");
-            }}
-          >
-            {copied === "地址" ? "地址已复制" : "复制地址"}
-          </button>
-          <p>2. 选择 OAuth，在浏览器里选择角色并授权。只授权给你信任的助手，它能读写和删除对应空间的记忆。</p>
-          <p>3. 回到助手，试着问「用 Yimo 查一下我的记忆」。</p>
-          <details>
-            <summary>用 Codex 命令行连接</summary>
-            <pre>codex mcp add yimo --url {site}/mcp</pre>
-            <p>
-              在终端运行命令并完成浏览器授权。如果没有弹出授权页，运行{" "}
-              <code>codex mcp login yimo</code>。
-            </p>
-          </details>
-        </>
-      )}
+      {!local && <CloudGuide />}
       <details>
         <summary>可选：设置助手什么时候使用记忆</summary>
         {["我说了才用", "每轮自动用"].map((s, i) => (
@@ -292,7 +453,9 @@ function Connect() {
             {s}
           </button>
         ))}
-        <p>选好后，把下方指令粘贴到助手的系统指令中才会生效。执行效果取决于助手。</p>
+        <p>
+          选好后，把下方指令粘贴到助手的系统指令中才会生效。执行效果取决于助手。
+        </p>
         <pre>{prompt}</pre>
         <button
           onClick={async () => {
@@ -300,7 +463,7 @@ function Connect() {
             copy("指令");
           }}
         >
-          复制指令
+          {copied === "指令" ? "指令已复制" : "复制指令"}
         </button>
       </details>
     </section>
@@ -343,7 +506,9 @@ export default function Yimo({ home = false }: { home?: boolean }) {
       setPending("");
     }
   }
-  const [role, chooseRole] = useState<Space>();
+  const [selected, chooseRole] = useState<Space[]>([]);
+  const [allowImport, setImport] = useState(false);
+  const role = selected.length === 2 ? "both" : selected[0];
   const [authorizing, setAuthorizing] = useState(false);
   const [user, setUser] = useState<User | null>(null),
     [ready, start] = useState(false),
@@ -452,29 +617,60 @@ export default function Yimo({ home = false }: { home?: boolean }) {
             <h2>{details.client.name} 请求访问记忆库</h2>
             <small>{user.email}</small>
             <fieldset disabled={authorizing}>
-              <legend>允许访问哪个记忆空间？</legend>
+              <legend>选择记忆空间（可多选）</legend>
               {(["personal", "work"] as const).map((space) => (
                 <label key={space}>
                   <input
-                    type="radio"
+                    type="checkbox"
                     name="memory-space"
-                    checked={role === space}
-                    onChange={() => chooseRole(space)}
+                    checked={selected.includes(space)}
+                    onChange={() =>
+                      chooseRole((prev) =>
+                        prev.includes(space)
+                          ? prev.filter((key) => key !== space)
+                          : [...prev, space],
+                      )
+                    }
                   />
                   <span>
                     <strong>{spaces[space]}记忆</strong>
-                    <small>{space === "personal" ? "生活、兴趣、个人偏好" : "项目、任务、工作习惯"}</small>
+                    <small>
+                      {space === "personal"
+                        ? "生活、兴趣、个人偏好"
+                        : "项目、任务、工作习惯"}
+                    </small>
                   </span>
                 </label>
               ))}
             </fieldset>
-            <p>此应用可读取、新建、修改和删除所选空间的记忆，无法访问另一个空间。{details.scope === "email" && "它还会获得你的邮箱地址。"}你可以在「连接助手」中更改或撤销授权。</p>
-            <small>同一应用的已有连接也会使用这个空间。请只授权给你信任的应用。</small>
+            <label>
+              <input
+                type="checkbox"
+                disabled={authorizing}
+                checked={allowImport}
+                onChange={(event) => setImport(event.target.checked)}
+              />
+              <span>
+                首次连接时导入助手已知的信息
+                <small>
+                  仅整理所选空间的内容。也可以稍后在「连接助手」中开启。
+                </small>
+              </span>
+            </label>
+            <p>
+              此应用可读写所选空间的记忆。助手可以删除自己或其他助手写入的条目。手动编辑过的条目只能由你修改或删除。
+              {details.scope === "email" && "它还会获得你的邮箱地址。"}
+              你可以在「连接助手」中更改或撤销授权。
+            </p>
+            <small>
+              同一应用的已有连接也会使用这个空间。请只授权给你信任的应用。
+            </small>
             <details>
               <summary>查看授权详情</summary>
               授权后返回以下地址
               <pre>{details.redirect_uri}</pre>
-              请求的账号权限：{details.scope === "email" ? "邮箱地址（email）" : details.scope}
+              请求的账号权限：
+              {details.scope === "email" ? "邮箱地址（email）" : details.scope}
             </details>
             <div className="consent-actions">
               {(["denyAuthorization", "approveAuthorization"] as const).map(
@@ -490,7 +686,13 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                           skipBrowserRedirect: true,
                         });
                         if (error || !data) throw error;
-                        if (i) await assign(user.id, details.client.id, role!);
+                        if (i)
+                          await assign(
+                            user.id,
+                            details.client.id,
+                            role!,
+                            allowImport,
+                          );
                         location.assign(data.redirect_url);
                       } catch {
                         notify(
@@ -500,7 +702,11 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                       }
                     }}
                   >
-                    {!i ? "拒绝" : role ? `允许访问${spaces[role]}记忆` : "请先选择记忆空间"}
+                    {!i
+                      ? "拒绝"
+                      : role
+                        ? `允许访问${spaces[role]}记忆`
+                        : "请先选择记忆空间"}
                   </button>
                 ),
               )}
@@ -608,6 +814,11 @@ function Library({ user }: { user: User | null }) {
       setLeaving(false);
     }
   }
+  type Suggestion = Pick<
+    Memory,
+    "title" | "content" | "category" | "version"
+  > & { memory_id: string };
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [rows, set] = useState<Memory[]>(db || local ? [] : samples),
     [tab, go] = useState(0),
     [q, search] = useState(""),
@@ -623,6 +834,13 @@ function Library({ user }: { user: User | null }) {
         const data = local
           ? await localClient.list()
           : await memoryCore(postgres(db!)).list();
+        if (db && !local) {
+          const result = await db
+            .from("profile_suggestions")
+            .select("memory_id,version,title,content,category");
+          if (result.error) throw result.error;
+          if (live) setSuggestions(result.data);
+        }
         if (live) set(data.map((row) => ({ ...row, id: String(row.id) })));
       } catch {
         if (live) warn("无法读取记忆，请刷新重试。");
@@ -670,6 +888,7 @@ function Library({ user }: { user: User | null }) {
     search("");
     filter("");
   }
+  const [profile, showProfile] = useState(false);
   const scoped = rows.filter((r) => !space || (r.space || "private") === space);
   const shown = scoped.filter(
     (r) =>
@@ -853,8 +1072,37 @@ function Library({ user }: { user: User | null }) {
                 ＋ 新建记忆
               </button>
             </div>
+            <div className="roles">
+              <button
+                aria-pressed={!profile}
+                className={!profile ? "on" : ""}
+                onClick={() => {
+                  showProfile(false);
+                  selectSpace("");
+                  filter("");
+                }}
+              >
+                全部记忆
+              </button>
+              {(["personal", "work"] as const).map((key) => (
+                <button
+                  key={key}
+                  aria-pressed={profile && space === key}
+                  className={profile && space === key ? "on" : ""}
+                  onClick={() => {
+                    showProfile(true);
+                    selectSpace(key);
+                    filter("");
+                    search("");
+                  }}
+                >
+                  {spaces[key]}简历
+                </button>
+              ))}
+            </div>
             <div className="bar">
               <select
+                hidden={profile}
                 aria-label="筛选空间"
                 value={space}
                 onChange={(e) => {
@@ -883,21 +1131,70 @@ function Library({ user }: { user: User | null }) {
                 onChange={(e) => search(e.target.value)}
               />
             </div>
-            <div className="grid">
-              {shown.map((r) => (
-                <button className="card" key={r.id} onClick={() => open(r)}>
-                  <span>
-                    {r.space ? spaces[r.space] : "仅自己"} · {r.category}
-                  </span>
-                  <h3>{r.title}</h3>
-                  <p>{r.content}</p>
-                  <footer>
-                    {r.source === "Memora" ? "Yimo" : r.source}　
-                    {r.updated_at.slice(0, 10)}
-                  </footer>
-                </button>
-              ))}
-            </div>
+            {suggestions.map((proposal) => {
+              const original = scoped.find(
+                (row) =>
+                  row.id === proposal.memory_id &&
+                  row.version === proposal.version,
+              );
+              if (!original) return null;
+              return (
+                <section key={original.id}>
+                  <h3>
+                    助手建议修改 · {original.space && spaces[original.space]}
+                    简历
+                  </h3>
+                  <strong>
+                    原文 · {original.category} / {original.title}
+                  </strong>
+                  <pre>{original.content}</pre>
+                  <strong>
+                    建议 · {proposal.category} / {proposal.title}
+                  </strong>
+                  <pre>{proposal.content}</pre>
+                  <button
+                    onClick={async () => {
+                      const { error } = await db!
+                        .from("profile_suggestions")
+                        .delete()
+                        .eq("memory_id", original.id)
+                        .eq("version", original.version);
+                      if (error) return warn("忽略失败，请稍后重试。");
+                      setSuggestions((list) =>
+                        list.filter((item) => item.memory_id !== original.id),
+                      );
+                    }}
+                  >
+                    保留原文
+                  </button>
+                  <button
+                    className="on"
+                    onClick={() => open({ ...original, ...proposal })}
+                  >
+                    审阅并保存
+                  </button>
+                </section>
+              );
+            })}
+            {profile ? (
+              <Profile rows={shown} open={open} />
+            ) : (
+              <div className="grid">
+                {shown.map((r) => (
+                  <button className="card" key={r.id} onClick={() => open(r)}>
+                    <span>
+                      {r.space ? spaces[r.space] : "仅自己"} · {r.category}
+                    </span>
+                    <h3>{r.title}</h3>
+                    <p>{r.content}</p>
+                    <footer>
+                      {r.source === "Memora" ? "Yimo" : r.source}　
+                      {r.updated_at.slice(0, 10)}
+                    </footer>
+                  </button>
+                ))}
+              </div>
+            )}
             {!shown.length && (
               <section>
                 {rows.length
@@ -934,8 +1231,12 @@ function Library({ user }: { user: User | null }) {
                   }
                 >
                   <option value="">待分配 · 仅自己</option>
-                  <option value="personal">个人 · 个人助手可读写</option>
-                  <option value="work">工作 · 工作助手可读写</option>
+                  <option value="personal">
+                    个人 · 已授权个人空间的助手可访问
+                  </option>
+                  <option value="work">
+                    工作 · 已授权工作空间的助手可访问
+                  </option>
                 </select>
               </label>
               <label>
@@ -971,7 +1272,13 @@ function Library({ user }: { user: User | null }) {
                 {edit.id && (
                   <button
                     type="button"
-                    onClick={() => confirm("永久删除这条记忆？") && save()}
+                    onClick={() =>
+                      confirm(
+                        local
+                          ? "永久删除这条记忆？"
+                          : "删除后将保留正文指纹，阻止助手再次写入相同内容。确认删除？",
+                      ) && save()
+                    }
                   >
                     删除
                   </button>
@@ -986,5 +1293,68 @@ function Library({ user }: { user: User | null }) {
         )}
       </main>
     </>
+  );
+}
+
+function Profile({
+  rows,
+  open,
+}: {
+  rows: Memory[];
+  open: (row: Memory) => void;
+}) {
+  const sections = new Map<string, Memory[]>();
+  for (const row of rows) {
+    const group = sections.get(row.category) ?? [];
+    group.push(row);
+    sections.set(row.category, group);
+  }
+  function progress(items: Memory[]) {
+    const projects = new Map<string, Memory[]>();
+    for (const item of items) {
+      const project = item.title.replace(/^\d{4}-\d{2}-\d{2} \| /, "");
+      const group = projects.get(project) ?? [];
+      group.push(item);
+      projects.set(project, group);
+    }
+    return [...projects].map(([project, days]) => {
+      days.sort((a, b) => b.title.localeCompare(a.title));
+      return (
+        <div key={project}>
+          {entry(days[0])}
+          {days.length > 1 && (
+            <details>
+              <summary>
+                {project} · 以前的进展（{days.length - 1}）
+              </summary>
+              {days.slice(1).map(entry)}
+            </details>
+          )}
+        </div>
+      );
+    });
+  }
+  function entry(row: Memory) {
+    return (
+      <button className="profile-entry" key={row.id} onClick={() => open(row)}>
+        <strong>{row.title}</strong>
+        <small>
+          {row.updated_at.slice(0, 10)} · {row.source}
+        </small>
+        <span>{row.content}</span>
+      </button>
+    );
+  }
+  return (
+    <div className="resume">
+      {[...sections]
+        .sort(([a], [b]) => Number(b === "每日进展") - Number(a === "每日进展"))
+        .map(([category, items]) => (
+          <section key={category}>
+            <h2>{category}</h2>
+            {category === "每日进展" ? progress(items) : items.map(entry)}
+          </section>
+        ))}
+    </div>
   );
 }

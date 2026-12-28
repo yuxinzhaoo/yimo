@@ -87,5 +87,102 @@ test("two owners: reads, writes, deletion and versioning", async () => {
     `set test.jwt='{}'; delete from agent_connections; set test.jwt='{"client_id":"codex"}'`,
   );
   assert.deepEqual(await titles(), []);
+  await db.exec("reset role");
+  for (const name of ["002_yimo_source", "004_profiles"])
+    await db.exec(readFileSync("supabase/migrations/" + name + ".sql", "utf8"));
+  await db.exec(`set role authenticated; set test.jwt='{}';
+    insert into agent_connections(client_id,space) values ('codex','both');
+    insert into memories(title,content,space) values ('job','Manual job','work');
+    delete from memories where title='personal';
+    set test.jwt='{"client_id":"codex"}'`);
+  const batch = `select import_memories('personal','[{"title":"old","content":"HIDDEN !"},{"title":"new","content":"Cycling"}]') as result`;
+  await assert.rejects(db.exec(batch));
+  await db.exec(`set test.jwt='{}'; update agent_connections set allow_import=true;
+    set test.jwt='{"client_id":"codex"}'`);
+  assert.deepEqual((await db.query(batch)).rows, [
+    { result: { status: "completed", imported: 1, skipped: 1, conflicts: 0 } },
+  ]);
+  assert.deepEqual((await db.query(batch)).rows, [
+    { result: { status: "completed", imported: 0 } },
+  ]);
+  assert.deepEqual((await db.query("select get_onboarding() as result")).rows, [
+    {
+      result: {
+        spaces: ["personal", "work"],
+        completed_spaces: ["personal"],
+        import_allowed: true,
+      },
+    },
+  ]);
+  await assert.rejects(
+    db.exec("update memories set title='bad' where title='job'"),
+  );
+  assert.equal(
+    (await db.query("delete from memories where title='job'")).affectedRows,
+    0,
+  );
+  await assert.rejects(
+    db.exec(
+      "insert into memories(title,content,space) values('x','hidden','work')",
+    ),
+  );
+  await assert.rejects(
+    db.exec("insert into memories(title,content) values('x','unspecified')"),
+  );
+  assert.equal(
+    (await db.query("select * from memories where space is null")).rows.length,
+    0,
+  );
+  assert.equal(
+    (await db.query("select * from search_profile('Cycling',10,'work')")).rows
+      .length,
+    0,
+  );
+  assert.equal(
+    (await db.query("select * from search_profile('Cycling',10,'personal')"))
+      .rows.length,
+    1,
+  );
+  await db.exec(`set test.jwt='{}'; update agent_connections set space='work';
+    set test.jwt='{"client_id":"codex"}'`);
+  await assert.rejects(db.exec(batch));
+  assert.equal(
+    (await db.query("select * from memories where space='personal'")).rows
+      .length,
+    0,
+  );
+  const suggest = `select suggest_profile_edit(id,version,
+    '{"title":"Role","content":"New role","category":"Work"}') as pending
+    from memories where title='job'`;
+  assert.deepEqual((await db.query(suggest)).rows, [{ pending: true }]);
+  assert.equal(
+    (await db.query("select * from profile_suggestions")).rows.length,
+    0,
+  );
+  await db.exec("set test.jwt='{}'");
+  assert.equal(
+    (await db.query("select * from profile_suggestions")).rows.length,
+    1,
+  );
+  await db.exec("update memories set content='New role' where title='job'");
+  assert.equal(
+    (await db.query("select * from profile_suggestions")).rows.length,
+    0,
+  );
+  await db.exec(`set test.jwt='{"client_id":"codex"}';
+    insert into memories(title,content) values ('task','Today')`);
+  assert.deepEqual(
+    (await db.query(suggest.replace("title='job'", "title='task'"))).rows,
+    [{ pending: false }],
+  );
+  await assert.rejects(
+    db.exec("update memories set content='Hidden' where title='task'"),
+  );
+  await db.exec("update memories set content='Next' where title='task'");
+  const daily = (day: string) => `insert into memories(title,content,category)
+    values ('2026-12-${day} | Yimo','progress','每日进展')`;
+  await db.exec(daily("27"));
+  await assert.rejects(db.exec(daily("27")));
+  await db.exec(daily("28"));
   await db.close();
 });
