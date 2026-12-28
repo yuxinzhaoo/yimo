@@ -9,5 +9,5 @@ export const sharedRules = `不同助手共同维护同一份用户记忆。助�
 export const initialRules = `先调用 get_onboarding，只有 import_allowed 且空间尚未提交才初始化。先看 get_context，再按主题 recall，避免把 Yimo 已有内容作为新观察重新导入。
 优先反复交代的偏好、长期习惯、项目和目标，其次是工具技术栈、常去地点、重要人名与关系。只从可访问的上下文挑选用户明确表达的事实。首次两个空间合计不超过 8 条，按具体性和未来复用价值排序，宁少勿泛。每个空间最多提交一次 import_memories，遵守 remaining。不得用 remember 绕过审核。只报告候选数量并引导用户到 Yimo 逐条确认。`;
 
-export const ongoingRules = `在用户允许时，新会话首次回复前调用一次 get_context，按任务限定空间。工作与对外输出仅用 work，除非用户明确要求其他范围。会话内复用，压缩后丢失时补取。需要细节时用关键词、type 或 tags 调 recall，必要时才按 id 调 get_memory。查找失败不等于没有记录。自然应用相关习惯，不主动展示无关隐私。
+export const ongoingRules = `默认按需自动使用记忆。用户要求手动调用或停用时，遵守其选择。在用户允许时，新会话首次回复前调用一次 get_context，按任务限定空间。工作与对外输出仅用 work，除非用户明确要求其他范围。会话内复用，压缩后丢失时补取。需要细节时用关键词、type 或 tags 调 recall，必要时才按 id 调 get_memory。查找失败不等于没有记录。自然应用相关习惯，不主动展示无关隐私。
 自动模式下，仅在明确要求记住、纠正做法、长期偏好、项目变化或第二次提起时考虑写入。先 recall，复用已有 memory_key。语义相同跳过；新增调用 remember；补充时合并不冲突的细节，用 update_memory(operation=merge)；状态演进用 update；矛盾或替代关系不确定用 conflict。传原 id 和 version。待审时原事实仍有效，不得声称已更新。仅用户明确要求才可遗忘。`;

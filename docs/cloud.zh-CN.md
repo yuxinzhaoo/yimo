@@ -10,6 +10,8 @@
 
 ## 连接 AI 助手
 
+在「连接助手」选择 Codex 或 Muse，点击「复制连接消息」并发送给助手。Muse 提示时点击 Connect。Codex 无法自动连接时，可展开手动配置或命令行说明。WorkBuddy 使用 JSON 配置。
+
 在支持 Streamable HTTP 和 OAuth 的客户端中添加远程 MCP 服务，名称填 `yimo`，地址填：
 
 ```text
@@ -62,7 +64,7 @@ codex mcp add yimo --url https://yimo.dev/mcp
 
 ## 助手怎样使用记忆
 
-「连接助手」提供手动和按需自动两种提示词。自动调用取决于客户端。只有工作权限的助手可提交去掉工作细节的通用习惯，由你决定是否改为个人访问权限。
+Yimo 默认建议助手按需自动使用记忆，无需粘贴系统指令。自动调用取决于客户端。只有工作权限的助手可提交去掉工作细节的通用习惯，由你决定是否改为个人访问权限。
 
 - `get_onboarding` 和 `import_memories` 检查首次整理权限并提交最多 8 条候选。
 - `get_context` 获取会话摘要，`recall` 按关键词、类型或标签查找，`get_memory` 按 ID 获取详情。

@@ -10,6 +10,8 @@
 
 ## Connect an assistant
 
+For Codex or Muse, copy the connection message from **连接助手** into chat. Click Connect if prompted in Muse. Codex also offers manual and CLI instructions. WorkBuddy uses JSON.
+
 Use a client that supports **Streamable HTTP** and **OAuth**. Add a remote MCP server named `yimo` with this URL:
 
 ```text
@@ -62,7 +64,7 @@ For clients that accept `mcpServers` and `streamableHttp`, merge the entry into 
 
 ## How assistants use memory
 
-Choose manual or automatic instructions in **连接助手**. Automatic calls depend on the client. A work-only assistant can propose a general habit stripped of work details. You decide whether to move it to Personal.
+Yimo supplies instructions for on-demand use by default. Automatic calls depend on the client. A work-only assistant can propose a general habit stripped of work details. You decide whether to move it to Personal.
 
 - `get_onboarding` checks permission and `import_memories` proposes up to eight initial facts.
 - `get_context` returns a brief overview. Use `recall` for keywords, types or tags and `get_memory` for details by ID.
