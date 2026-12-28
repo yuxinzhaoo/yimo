@@ -11,3 +11,6 @@ export const initialRules = `先调用 get_onboarding，只有 import_allowed �
 
 export const ongoingRules = `默认按需自动使用记忆。用户要求手动调用或停用时，遵守其选择。在用户允许时，新会话首次回复前调用一次 get_context，按任务限定空间。工作与对外输出仅用 work，除非用户明确要求其他范围。会话内复用，压缩后丢失时补取。需要细节时用关键词、type 或 tags 调 recall，必要时才按 id 调 get_memory。查找失败不等于没有记录。自然应用相关习惯，不主动展示无关隐私。
 自动模式下，仅在明确要求记住、纠正做法、长期偏好、项目变化或第二次提起时考虑写入。先 recall，复用已有 memory_key。语义相同跳过；新增调用 remember；补充时合并不冲突的细节，用 update_memory(operation=merge)；状态演进用 update；矛盾或替代关系不确定用 conflict。传原 id 和 version。待审时原事实仍有效，不得声称已更新。仅用户明确要求才可遗忘。`;
+
+export const migrationRules = `仅当用户明确要求迁移已有长期记忆时使用 mode=migration，绝不用于自动初始化或绕过首次限制。先调用 get_onboarding 检查 import_allowed，关闭时请用户在「连接助手」开启导入。迁移不受首次 remaining 和 completed_spaces 限制。
+仅整理用户允许且实际可访问的长期记忆；未经明确授权不要跨项目检索历史。先 get_context 和按主题 recall，复用 memory_key，新工作项目使用 project. 前缀、职业信息用 career.、工作专属事实用 work.，不提供 space。按统一规则筛选事实，禁止上传凭证、原始对话、推测及组织机密。每批 1–20 条，分批调用 import_memories，直到来源用尽。未确认的候选不生效。汇总各批 received、duplicates、blocked、queued，引导用户到记忆库逐条确认。不要声称获得了无法访问的历史。`;

@@ -74,3 +74,7 @@ Yimo supplies instructions for on-demand use by default. Automatic calls depend 
 ## Privacy and access
 
 Each authorized assistant has scoped access to **shared memories**. Only authorize trusted clients. Keep passwords, access tokens, and private keys out of memories. To revoke access, go to **连接助手 → 撤销授权**. Existing access tokens may remain valid until they expire.
+
+## Migrate existing memories
+
+Under **连接助手**, expand **导入记忆** for a connected assistant, enable imports and send it the copied migration message. Onboarding and migration share the import switch. Migration accepts successive batches of up to 20 facts without using the eight onboarding slots. The assistant can only use sources it can access. Refresh the connection list to see the latest batch totals and review each proposal in **记忆库**.

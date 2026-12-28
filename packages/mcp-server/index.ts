@@ -1,4 +1,9 @@
-import { initialRules, ongoingRules, sharedRules } from "./capture";
+import {
+  initialRules,
+  migrationRules,
+  ongoingRules,
+  sharedRules,
+} from "./capture";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { fields, identity, recallSchema, type Store } from "../memory-core";
@@ -34,6 +39,7 @@ async function result(run: () => Promise<unknown>) {
 export interface AgentOperations {
   status(): Promise<unknown>;
   capture(fact: unknown): Promise<unknown>;
+  migrateBatch(entries: unknown[]): Promise<unknown>;
   importBatch(target: string, entries: unknown[]): Promise<unknown>;
 }
 
@@ -70,9 +76,14 @@ export function createServer(
   operations: AgentOperations,
 ) {
   const server = new McpServer(
-    { name: "Yimo", version: "2.1.0" },
+    { name: "Yimo", version: "2.2.0" },
     {
-      instructions: [sharedRules, initialRules, ongoingRules].join("\n"),
+      instructions: [
+        sharedRules,
+        initialRules,
+        migrationRules,
+        ongoingRules,
+      ].join("\n"),
     },
   );
   const space = z.enum(["personal", "work"]);
@@ -184,13 +195,32 @@ export function createServer(
   server.registerTool(
     "import_memories",
     {
-      description: initialRules,
-      inputSchema: { space, memories: z.array(fact).min(1).max(8) },
+      description: initialRules + "\n" + migrationRules,
+      inputSchema: {
+        mode: z.enum(["onboarding", "migration"]).default("onboarding"),
+        space: space
+          .optional()
+          .describe("Required for onboarding only. Omit for migration."),
+        memories: z.array(fact).min(1).max(20),
+      },
     },
     (input) =>
-      result(() =>
-        operations.importBatch(input.space, input.memories.map(prepare)),
-      ),
+      result(async () => {
+        if (input.mode === "migration") {
+          if (input.space) throw Error("Scope is automatic");
+          return operations.migrateBatch(
+            input.memories.map((item) =>
+              credential(textOf(item)) ||
+              (item.kind === "status" && !item.as_of)
+                ? null
+                : prepare(item),
+            ),
+          );
+        }
+        if (!input.space || input.memories.length > 8)
+          throw Error("Invalid onboarding");
+        return operations.importBatch(input.space, input.memories.map(prepare));
+      }),
   );
   return server;
 }

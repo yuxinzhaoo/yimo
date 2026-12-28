@@ -42,11 +42,22 @@ type Connection = {
   name: string;
   space?: Access;
   allowImport?: boolean;
+  migration?: {
+    received: number;
+    queued: number;
+    duplicates: number;
+    blocked: number;
+    new: number;
+    merge: number;
+    conflict: number;
+  };
   completed?: Space[];
 };
 const accessOptions: Access[] = local
   ? ["personal", "work"]
   : ["personal", "work", "both"];
+const migrationMessage =
+  "请把你目前能访问的关于我的长期记忆迁移到 Yimo，按迁移规则分批查重、提交给我逐条确认，并汇总结果。不要上传聊天原文、凭证或组织机密。";
 const initMessage =
   "请按 Yimo 的首次整理规则，检查导入权限并查重。若允许导入，请把你已了解的关于我的信息提交给我逐条确认。";
 const spaces = { personal: "个人", work: "工作", both: "个人和工作" };
@@ -104,9 +115,7 @@ function Connections({ user }: { user: User | null }) {
     if (local) return localChange();
     const grants = await db!.auth.oauth.listGrants();
     if (grants.error) throw grants.error;
-    const roles = await db!
-      .from("agent_connections")
-      .select("client_id,space,allow_import,completed");
+    const roles = await db!.from("agent_connections").select("*");
     if (roles.error) throw roles.error;
     setItems(
       (grants.data || []).map(({ client }) => {
@@ -116,6 +125,7 @@ function Connections({ user }: { user: User | null }) {
           name: client.name,
           space: row?.space,
           allowImport: row?.allow_import,
+          migration: row?.last_migration,
           completed: row?.completed,
         };
       }),
@@ -161,7 +171,19 @@ function Connections({ user }: { user: User | null }) {
           </div>
           {item.space && (
             <details>
-              <summary>首次导入{item.allowImport ? "" : "（已关闭）"}</summary>
+              <summary>导入记忆{item.allowImport ? "" : "（已关闭）"}</summary>
+              <p>
+                首次整理最多 8 条。主动迁移可分多批，所有候选都需要你逐条确认。
+              </p>
+              {item.migration && (
+                <p>
+                  最近一批收到 {item.migration.received} 条，重复{" "}
+                  {item.migration.duplicates} 条，拦截 {item.migration.blocked}{" "}
+                  条。提交审核 {item.migration.queued} 条（新增{" "}
+                  {item.migration.new}，补充 {item.migration.merge}，待核对{" "}
+                  {item.migration.conflict}）。
+                </p>
+              )}
               <p>{item.completed?.length ? "已提交过首次整理" : "尚未提交"}</p>
               <button
                 disabled={busy}
@@ -183,7 +205,7 @@ function Connections({ user }: { user: User | null }) {
                   })
                 }
               >
-                {item.allowImport ? "关闭首次导入" : "允许从助手导入已有信息"}
+                {item.allowImport ? "关闭导入" : "允许从助手导入已有信息"}
               </button>
               {item.allowImport && !!item.completed?.length && (
                 <button
@@ -207,11 +229,22 @@ function Connections({ user }: { user: User | null }) {
                     }, "已重置导入状态，请重新发送初始化消息。")
                   }
                 >
-                  重新允许导入
+                  重新允许首次整理
                 </button>
               )}
               {item.allowImport && (
                 <>
+                  <h4>迁移已有记忆</h4>
+                  <p>
+                    将下面的消息发送给 {item.name}
+                    。迁移范围取决于该助手能读取的内容。
+                  </p>
+                  <CopyBlock
+                    value={migrationMessage}
+                    action="复制迁移消息"
+                    primary
+                  />
+                  <h4>首次整理</h4>
                   <p>助手没有自动开始？把这句话发给它。</p>
                   <pre>{initMessage}</pre>
                   <button
@@ -452,7 +485,7 @@ function CloudGuide() {
             </li>
           </ol>
           <p>
-            助手会按需使用记忆，实际调用取决于客户端。若没有开始整理，可在下方已连接的助手中展开「首次导入」，复制消息发给助手。
+            助手会按需使用记忆，实际调用取决于客户端。若没有开始整理，可在下方已连接的助手中展开「导入记忆」，复制消息发给助手。
           </p>
           {agent === "Codex" && (
             <>
@@ -642,10 +675,10 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                 onChange={(event) => setImport(event.target.checked)}
               />
               <span>
-                首次连接时整理「这个 AI 眼中的你」
+                允许首次整理和你主动发起的记忆迁移
                 <small>
-                  最多 8
-                  条，逐条确认后才可召回。健康、财务、感情和政治立场会标红待确认。
+                  首次最多 8
+                  条，主动迁移可分批。逐条确认后才可召回。健康、财务、感情和政治立场会标红待确认。
                 </small>
               </span>
             </label>

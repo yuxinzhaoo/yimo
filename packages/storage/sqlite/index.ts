@@ -210,7 +210,7 @@ export function sqlite(path: string, connection?: string) {
           db.prepare("DELETE FROM connections WHERE id=?").run(op.id);
         } else {
           db.prepare(
-            "UPDATE connections SET space=?,completed=0,allow_import=0 WHERE id=?",
+            "UPDATE connections SET space=?,completed=0,allow_import=0,last_migration=null WHERE id=?",
           ).run(op.space, op.id);
         }
       }
@@ -218,7 +218,7 @@ export function sqlite(path: string, connection?: string) {
         token,
         items: db
           .prepare(
-            "SELECT id,name,space,allow_import,completed FROM connections ORDER BY id",
+            "SELECT id,name,space,allow_import,completed,last_migration FROM connections ORDER BY id",
           )
           .all()
           .map((r) => ({
@@ -226,6 +226,9 @@ export function sqlite(path: string, connection?: string) {
             name: r.name,
             space: r.space,
             allowImport: !!r.allow_import,
+            migration: r.last_migration
+              ? JSON.parse(String(r.last_migration))
+              : undefined,
             completed: r.completed ? [r.space] : [],
           })),
       };

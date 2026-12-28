@@ -105,6 +105,7 @@ export function onboarding(db: SupabaseClient) {
   return {
     status: () => rpc("get_onboarding"),
     capture: (fact: unknown) => rpc("capture_fact", { fact }),
+    migrateBatch: (entries: unknown[]) => rpc("migrate_memories", { entries }),
     importBatch: (target: string, entries: unknown[]) =>
       rpc("import_memories", { target, entries }),
   };

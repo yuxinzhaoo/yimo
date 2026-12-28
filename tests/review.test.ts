@@ -263,6 +263,102 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
       ),
       ["写作", "结构"],
     );
+
+    const migrate = (items: unknown[]) =>
+      query("select migrate_memories($1) v", [JSON.stringify(items)]);
+    const items = Array.from({ length: 20 }, (_, i) => ({
+      title: "目标" + i,
+      content: "迁移测试" + i,
+      memory_key: "project.test." + i,
+    }));
+    await assert.rejects(migrate(items));
+    await db.exec(agent);
+    const before = await query("select get_onboarding() v");
+    await assert.rejects(migrate([...items, items[0]]));
+    assert.deepEqual(await migrate(items), {
+      status: "submitted",
+      received: 20,
+      queued: 20,
+      new: 20,
+      merge: 0,
+      conflict: 0,
+      duplicates: 0,
+      blocked: 0,
+    });
+    assert.equal(
+      ((await migrate(items)) as { duplicates: number }).duplicates,
+      20,
+    );
+    assert.deepEqual(
+      await migrate([
+        {
+          title: "旧习惯",
+          content: "保留结构并在文末补充",
+          memory_key: "different",
+        },
+        {
+          title: "文档",
+          content: "保留结构并在文末补充，标注日期",
+          memory_key: "workflow.document",
+        },
+        { title: "文档", content: "完全重写", memory_key: "workflow.document" },
+        { title: "password", content: "blocked" },
+        null,
+        { title: "体检", content: "健康情况需确认" },
+      ]),
+      {
+        status: "submitted",
+        received: 6,
+        queued: 3,
+        new: 1,
+        merge: 1,
+        conflict: 1,
+        duplicates: 1,
+        blocked: 2,
+      },
+    );
+    assert.deepEqual(await query("select get_onboarding() v"), before);
+    assert.equal(
+      await query(
+        "select count(*) v from memories where memory_key like 'project.test.%'",
+      ),
+      0,
+    );
+    await db.exec(owner);
+    assert.equal(
+      await query(
+        "select count(*) v from fact_reviews where space='work' and memory_key like 'project.test.%'",
+      ),
+      20,
+    );
+    assert.equal(
+      await query("select sensitive v from fact_reviews where title='体检'"),
+      true,
+    );
+    await db.exec(
+      "update agent_connections set allow_import=false where client_id='Muse';" +
+        agent,
+    );
+    await assert.rejects(migrate(items));
+    await db.exec(
+      owner +
+        "; insert into agent_connections(client_id,space,allow_import) values('Legacy','personal',true); set test.jwt='{\"client_id\":\"Legacy\"}'",
+    );
+    const start = await query("select get_onboarding() v");
+    const scoped = (await migrate([items[0]])) as { queued: number };
+    assert.equal(scoped.queued, 1);
+    assert.deepEqual(await query("select get_onboarding() v"), start);
+    await db.exec(owner);
+    assert.equal(
+      await query("select space v from fact_reviews where client_id='Legacy'"),
+      "personal",
+    );
+    assert.equal(
+      await query(
+        "select last_migration->>'queued' v from agent_connections where client_id='Legacy'",
+      ),
+      "1",
+    );
   } finally {
     await db.close();
   }

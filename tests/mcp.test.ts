@@ -60,6 +60,12 @@ test("cloud onboarding and pending edits through MCP", async () => {
         const args = JSON.parse(String(init?.body));
         if (name === "get_onboarding")
           return Response.json({ spaces: ["work"], import_allowed: true });
+        if (name === "migrate_memories") {
+          assert.equal(args.entries.length, 2);
+          assert.equal(args.entries[0].content, "Example");
+          assert.equal(args.entries[1], null);
+          return Response.json({ queued: 1, blocked: 1 });
+        }
         if (name === "import_memories") {
           assert.equal(args.target, "work");
           assert.equal(args.entries[0].content, "Example");
@@ -93,6 +99,13 @@ test("cloud onboarding and pending edits through MCP", async () => {
   }
   assert.deepEqual((await call("get_onboarding")).spaces, ["work"]);
   const entry = { title: "Project", content: "Example" };
+  assert.deepEqual(
+    await call("import_memories", {
+      mode: "migration",
+      memories: [entry, { title: "password", content: "placeholder" }],
+    }),
+    { queued: 1, blocked: 1 },
+  );
   assert.equal(
     (await call("import_memories", { space: "work", memories: [entry] }))
       .queued,

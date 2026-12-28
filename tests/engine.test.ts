@@ -174,6 +174,42 @@ test("two independent MCP clients reuse one fact, review a merge and respect rev
       "personal",
     );
     assert.deepEqual(await work("recall", { query: "关键问题" }), []);
+    const migrate = (memories: unknown[]) =>
+      muse("import_memories", { mode: "migration", memories });
+    const batch = Array.from({ length: 20 }, (_, i) => ({
+      title: "主题" + i,
+      content: "内容" + i,
+    }));
+    const before = await muse("get_onboarding");
+    await assert.rejects(migrate([...batch, method]));
+    await assert.rejects(
+      muse("import_memories", { memories: batch, space: "personal" }),
+    );
+    assert.equal((await migrate(batch)).queued, 20);
+    assert.equal((await migrate(batch)).duplicates, 20);
+    assert.deepEqual(
+      await migrate([
+        { ...method, content: saved.content + "，注明日期" },
+        { ...method, content: "重新组织" },
+        { title: "password", content: "blocked" },
+        { title: "习惯", content: saved.content, memory_key: "other" },
+      ]),
+      {
+        status: "submitted",
+        received: 4,
+        queued: 2,
+        new: 0,
+        merge: 1,
+        conflict: 1,
+        duplicates: 1,
+        blocked: 1,
+      },
+    );
+    assert.equal(owner.reviews().length, 22);
+    assert.deepEqual(await muse("get_onboarding"), before);
+    assert.deepEqual(await muse("recall", { query: "内容19" }), []);
+    owner.connections({ action: "consent", id: 1, allow: false });
+    await assert.rejects(migrate(batch));
     owner.connections({ action: "remove", id: 2 });
     assert.deepEqual((await today("get_context")).facts, []);
     await assert.rejects(today("get_memory", { id: first.id }));
@@ -189,11 +225,20 @@ import { sharedRules } from "../packages/mcp-server/capture";
 
 test("resume headings match MCP guidance and cover legacy categories", () => {
   assert.ok(sharedRules.includes(sections.join("、")));
-  for (const category of sections) assert.equal(sectionFor({ category }), category);
+  for (const category of sections)
+    assert.equal(sectionFor({ category }), category);
   for (const [index, category] of [
-    "职业背景", "工作偏好", "工作方法", "当前项目", "重要经历与决策",
-  ].entries()) assert.equal(sectionFor({ category }), sections[index]);
+    "职业背景",
+    "工作偏好",
+    "工作方法",
+    "当前项目",
+    "重要经历与决策",
+  ].entries())
+    assert.equal(sectionFor({ category }), sections[index]);
   assert.equal(sectionFor({ category: "兴趣爱好" }), "你的偏好");
   assert.equal(sectionFor({ category: "项目经历" }), "重要经历");
-  assert.equal(sectionFor({ category: "项目经历", type: "working" }), "正在做的事");
+  assert.equal(
+    sectionFor({ category: "项目经历", type: "working" }),
+    "正在做的事",
+  );
 });

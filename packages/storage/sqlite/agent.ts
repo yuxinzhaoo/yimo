@@ -36,6 +36,7 @@ export function migrate(db: DatabaseSync) {
     connections: {
       allow_import: "integer default 0",
       completed: "integer default 0",
+      last_migration: "text",
     },
   })) {
     const current = db
@@ -87,7 +88,7 @@ export function agent(db: DatabaseSync, token?: string) {
       completed: !!row.completed,
     };
   }
-  function submit(raw: unknown, initial = false) {
+  function submit(raw: unknown, initial = false, migration = false) {
     const c = connection();
     const f = factSchema.parse(raw);
     const portable = c.space === "work" && f.portable === true;
@@ -122,6 +123,11 @@ export function agent(db: DatabaseSync, token?: string) {
     const title = String(prior?.title ?? f.title);
     const type =
       f.type ?? prior?.type ?? (f.kind === "status" ? "working" : null);
+    if (migration && prior)
+      f.operation =
+        f.kind !== "status" && f.content.includes(String(prior.content))
+          ? "merge"
+          : "conflict";
     const tags =
       f.operation === "merge"
         ? JSON.stringify(
@@ -138,7 +144,8 @@ export function agent(db: DatabaseSync, token?: string) {
     const sameTopic = (r: (typeof list)[number]) =>
       !topic || !r.memory_key || r.memory_key === topic;
     const same = (r: (typeof list)[number]) =>
-      sameTopic(r) && normalized(String(r.content)) === normalized(f.content);
+      (migration || sameTopic(r)) &&
+      normalized(String(r.content)) === normalized(f.content);
     const duplicate = list.find(same);
     const drafts = db
       .prepare("select * from drafts where space=?")
@@ -202,6 +209,16 @@ export function agent(db: DatabaseSync, token?: string) {
         tags,
         Number(portable && !prior),
       );
+      if (migration) {
+        if (prior) return f.operation === "merge" ? "merge" : "conflict";
+        return drafts.some((r) =>
+          topic && r.memory_key
+            ? r.memory_key === topic
+            : String(r.title).toLowerCase() === title.toLowerCase(),
+        )
+          ? "conflict"
+          : "new";
+      }
       return "pending_approval";
     }
     const added = db
@@ -238,6 +255,42 @@ export function agent(db: DatabaseSync, token?: string) {
     },
     async capture(raw: unknown) {
       return transaction(db, () => ({ status: submit(raw) }));
+    },
+    async migrateBatch(entries: unknown[]) {
+      return transaction(db, () => {
+        const c = connection();
+        if (!c.allow || !entries.length || entries.length > 20)
+          throw Error("Denied");
+        const summary = {
+          status: "submitted",
+          received: entries.length,
+          duplicates: 0,
+          blocked: 0,
+          new: 0,
+          merge: 0,
+          conflict: 0,
+          queued: 0,
+        };
+        for (const entry of entries) {
+          const outcome =
+            entry === null ? "blocked" : submit(entry, true, true);
+          if (outcome === "duplicate") summary.duplicates++;
+          else if (outcome === "blocked") summary.blocked++;
+          else if (
+            outcome === "new" ||
+            outcome === "merge" ||
+            outcome === "conflict"
+          ) {
+            summary[outcome]++;
+            summary.queued++;
+          } else throw Error("Review required");
+        }
+        db.prepare("update connections set last_migration=? where id=?").run(
+          JSON.stringify(summary),
+          c.id,
+        );
+        return summary;
+      });
     },
     async importBatch(target: string, entries: unknown[]) {
       return transaction(db, () => {

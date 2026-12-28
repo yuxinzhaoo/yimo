@@ -76,3 +76,12 @@ npm run dev
 - 用一个工作助手提交去除项目细节的 portable 新习惯。确认前个人助手查不到，在网页改存个人记忆后个人助手应能召回，工作助手不获得个人空间权限。
 - 用另一个同空间助手复查同一主题。相同内容不应产生第二条，过期版本应被拒绝，未解决的冲突不覆盖原值。执行 npm test 验证 SQLite 和 PGlite，再执行 npm run build 和 npm run build:local。
 - get_context 默认预算约 800 tokens，按字符估算。客户端决定是否主动调用。当前服务按授权范围读取后在内存排序，大型记忆库需要另行评估延迟和数据库检索方案。
+
+## 007 主动迁移
+
+先备份，在已执行 006 的测试库运行 [007](supabase/migrations/007_memory_migration.sql)，验证后再升级生产库并发布服务。仅新增 migrate_memories(jsonb) 和 agent_connections.last_migration，不重写已有记忆。SQLite 启动时自动升级。
+
+- MCP import_memories 不传 mode 时沿用 onboarding，要求 space，每轮合计最多 8 条。显式 migration 不传 space，每批 1–20 条，来源是否耗尽由客户端判断。迁移不消耗首次额度。每次调用独立提交，失败的批次可重试。
+- 两种模式共用 allow_import。是否由用户主动发起由助手按 Instructions 判断，服务器验证连接、导入开关、授权范围和批量上限。迁移只能进入本人审核队列。
+- 仅在获授权范围比对已生效和待审正文。优先匹配已有主题，缺键时按标题。新主题在双权限下按 work./project./career. 等前缀和栏目分配，其余默认 personal。补充判断使用完整原文包含关系，不能保证语义去重。
+- 每批返回 received、duplicates、blocked、queued、new、merge 和 conflict。网页展示最近一批，累计结果由助手汇总。关闭导入后请求应被拒绝。测试见 tests/review.test.ts、tests/engine.test.ts、tests/mcp.test.ts。
