@@ -818,18 +818,22 @@ function Library({ user }: { user: User | null }) {
     Memory,
     "title" | "content" | "category" | "version"
   > & { memory_id: string };
+  const [clearing, setClearing] = useState(false);
+  const [notice, setNotice] = useState("");
+  const revision = useRef(0);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [rows, set] = useState<Memory[]>(db || local ? [] : samples),
     [tab, go] = useState(0),
     [q, search] = useState(""),
     [cat, filter] = useState(""),
     [edit, open] = useState<Partial<Memory> | null>(null),
-    [space, selectSpace] = useState(""),
+    [space, selectSpace] = useState<Space>("personal"),
     [error, warn] = useState("");
   useEffect(() => {
     if (!db && !local) return;
     let live = true;
     async function refresh() {
+      const started = revision.current;
       try {
         const data = local
           ? await localClient.list()
@@ -839,9 +843,10 @@ function Library({ user }: { user: User | null }) {
             .from("profile_suggestions")
             .select("memory_id,version,title,content,category");
           if (result.error) throw result.error;
-          if (live) setSuggestions(result.data);
+          if (live && started === revision.current) setSuggestions(result.data);
         }
-        if (live) set(data.map((row) => ({ ...row, id: String(row.id) })));
+        if (live && started === revision.current)
+          set(data.map((row) => ({ ...row, id: String(row.id) })));
       } catch {
         if (live) warn("无法读取记忆，请刷新重试。");
       }
@@ -884,20 +889,58 @@ function Library({ user }: { user: User | null }) {
     }
     set((old) => [...(form ? [item] : []), ...old.filter((x) => x.id !== id)]);
     open(null);
+    setNotice("");
+    if (item.space) selectSpace(item.space);
     warn("");
     search("");
     filter("");
   }
-  const [profile, showProfile] = useState(false);
-  const scoped = rows.filter((r) => !space || (r.space || "private") === space);
+  async function clearLibrary() {
+    if (
+      clearing ||
+      !confirm(
+        "永久删除" +
+          (local ? "本机" : user?.email || "当前账号") +
+          "的全部记忆？\n包括个人、工作和仅自己可见的记录，不受搜索或分类筛选影响。操作无法撤销。" +
+          (local ? "" : "\n保留正文指纹，阻止助手重新写入相同内容。"),
+      )
+    )
+      return;
+    setClearing(true);
+    warn("");
+    setNotice("");
+    try {
+      if (local) await localClient.clearAll();
+      else if (db && user) {
+        const { error } = await db
+          .from("memories")
+          .delete()
+          .eq("user_id", user.id);
+        if (error) throw error;
+      } else return;
+      revision.current++;
+      set([]);
+      setSuggestions([]);
+      search("");
+      filter("");
+      setNotice("已清空全部记忆。");
+    } catch {
+      warn("未能确认清空结果，请刷新后查看。");
+    } finally {
+      setClearing(false);
+    }
+  }
+  const scoped = rows.filter((r) => r.space === space);
+  const matches = (r: Memory) =>
+    [r.title, r.content, r.category, r.source]
+      .join(" ")
+      .toLowerCase()
+      .includes(q.toLowerCase());
   const shown = scoped.filter(
-    (r) =>
-      (!cat || cat === r.category) &&
-      [r.title, r.content, r.category, r.source]
-        .join(" ")
-        .toLowerCase()
-        .includes(q.toLowerCase()),
+    (r) => (!cat || cat === r.category) && matches(r),
   );
+  const privateRows =
+    space === "personal" ? rows.filter((r) => !r.space && matches(r)) : [];
   return (
     <>
       <header>
@@ -1072,49 +1115,34 @@ function Library({ user }: { user: User | null }) {
                 ＋ 新建记忆
               </button>
             </div>
-            <div className="roles">
-              <button
-                aria-pressed={!profile}
-                className={!profile ? "on" : ""}
-                onClick={() => {
-                  showProfile(false);
-                  selectSpace("");
-                  filter("");
-                }}
-              >
-                全部记忆
-              </button>
+            <div className="roles library-spaces">
               {(["personal", "work"] as const).map((key) => (
                 <button
                   key={key}
-                  aria-pressed={profile && space === key}
-                  className={profile && space === key ? "on" : ""}
+                  aria-pressed={space === key}
+                  className={space === key ? "on" : ""}
                   onClick={() => {
-                    showProfile(true);
+                    setNotice("");
                     selectSpace(key);
                     filter("");
                     search("");
                   }}
                 >
-                  {spaces[key]}简历
+                  {spaces[key]}记忆
                 </button>
               ))}
+              {(local || user) && (
+                <button
+                  className="clear-library"
+                  disabled={clearing || !rows.length}
+                  onClick={clearLibrary}
+                >
+                  {clearing ? "正在清空…" : "清空全部记忆"}
+                </button>
+              )}
             </div>
+            {notice && !rows.length && <p role="status">{notice}</p>}
             <div className="bar">
-              <select
-                hidden={profile}
-                aria-label="筛选空间"
-                value={space}
-                onChange={(e) => {
-                  selectSpace(e.target.value);
-                  filter("");
-                }}
-              >
-                <option value="">全部空间</option>
-                <option value="personal">个人</option>
-                <option value="work">工作</option>
-                <option value="private">待分配 · 仅自己</option>
-              </select>
               {["", ...new Set(scoped.map((r) => r.category))].map((c) => (
                 <button
                   key={c}
@@ -1176,31 +1204,20 @@ function Library({ user }: { user: User | null }) {
                 </section>
               );
             })}
-            {profile ? (
-              <Profile rows={shown} open={open} />
-            ) : (
-              <div className="grid">
-                {shown.map((r) => (
-                  <button className="card" key={r.id} onClick={() => open(r)}>
-                    <span>
-                      {r.space ? spaces[r.space] : "仅自己"} · {r.category}
-                    </span>
-                    <h3>{r.title}</h3>
-                    <p>{r.content}</p>
-                    <footer>
-                      {r.source === "Memora" ? "Yimo" : r.source}　
-                      {r.updated_at.slice(0, 10)}
-                    </footer>
-                  </button>
-                ))}
-              </div>
-            )}
-            {!shown.length && (
+            <Profile rows={shown} open={open} />
+            {!shown.length && !notice && (
               <section>
-                {rows.length
-                  ? "没有找到匹配的记忆"
-                  : "还没有记忆。新建第一条，或从「连接助手」开始。"}
+                {q || cat ? "没有找到匹配的记忆" : `暂无${spaces[space]}记忆`}
               </section>
+            )}
+            {privateRows.length > 0 && (
+              <details>
+                <summary>仅自己可见的记录（{privateRows.length}）</summary>
+                <p>
+                  这些记录尚未分配空间，助手无法访问。点击记录可修改所属空间。
+                </p>
+                <Profile rows={privateRows} open={open} />
+              </details>
             )}
           </>
         )}
@@ -1222,13 +1239,7 @@ function Library({ user }: { user: User | null }) {
                 所属空间
                 <select
                   name="space"
-                  defaultValue={
-                    edit.id
-                      ? edit.space || ""
-                      : space === "private"
-                        ? ""
-                        : space
-                  }
+                  defaultValue={edit.id ? edit.space || "" : space}
                 >
                   <option value="">待分配 · 仅自己</option>
                   <option value="personal">

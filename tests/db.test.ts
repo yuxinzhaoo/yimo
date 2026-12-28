@@ -184,5 +184,17 @@ test("two owners: reads, writes, deletion and versioning", async () => {
   await db.exec(daily("27"));
   await assert.rejects(db.exec(daily("27")));
   await db.exec(daily("28"));
+  await db.exec(`set test.jwt='{}'; insert into memories(title,content,space)
+    values ('private','clear private',null),('personal','clear personal','personal');
+    delete from memories where user_id=auth.uid()`);
+  assert.deepEqual(await titles(), []);
+  await db.exec(`set test.jwt='{"client_id":"codex"}'`);
+  await assert.rejects(
+    db.exec(
+      "insert into memories(title,content) values ('blocked','clear personal')",
+    ),
+  );
+  await db.exec(`set test.jwt='{}';set test.uid='${a}'`);
+  assert.deepEqual(await titles(), [{ title: "edited" }]);
   await db.close();
 });

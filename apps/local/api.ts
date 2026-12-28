@@ -41,6 +41,8 @@ export async function dispatch(req: Request, config = false) {
     const body = await req.text();
     if (body.length > 100000) return json("内容过长", 413);
     const input = JSON.parse(body);
+    if (req.method === "DELETE" && input?.action === "clear-all")
+      return json(store.clearAll());
     return json(
       req.method === "POST"
         ? await core.save(input, "手动编辑")

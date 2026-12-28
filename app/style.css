@@ -403,3 +403,8 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
 }
 .profile-entry small { margin-left: 12px; color: #65627b; }
 .profile-entry span { display: block; white-space: pre-wrap; margin-top: 4px; }
+
+.library-spaces { align-items: center; }
+.library-spaces .clear-library { margin-left: auto; color: #a33143; border-color: #efced4; }
+.clear-library:hover { background: #fff3f4; }
+.clear-library:disabled { opacity: .5; cursor: default; }

@@ -17,6 +17,7 @@ async function request<T>(
 export const localClient = {
   list: () => request<Memory[]>("/api"),
   save: (entry: unknown) => request<Memory>("/api", "POST", entry),
+  clearAll: () => request<number>("/api", "DELETE", { action: "clear-all" }),
   forget: (key: unknown) => request<boolean>("/api", "DELETE", key),
   connections: (input?: unknown) =>
     request<{

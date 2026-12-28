@@ -76,3 +76,28 @@ test("local STDIO and the UI share legacy SQLite rows and reject stale writes", 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("only the local owner can clear all spaces and private rows", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yimo-clear-"));
+  const path = join(dir, "memory.db");
+  const owner = sqlite(path);
+  const token = owner.connections({
+    action: "create",
+    name: "test",
+    space: "work",
+  }).token!;
+  const agent = sqlite(path, token);
+  try {
+    const core = memoryCore(owner);
+    for (const space of [null, "personal", "work"])
+      await core.save({ title: "clear test", content: "test", space });
+    assert.throws(() => agent.clearAll());
+    assert.equal(owner.clearAll(), 3);
+    assert.deepEqual(await core.list(), []);
+    assert.equal(owner.connections().items.length, 1);
+  } finally {
+    agent.close();
+    owner.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

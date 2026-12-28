@@ -126,6 +126,10 @@ export function sqlite(path: string, connection?: string) {
   return {
     ...store,
     close: () => db.close(),
+    clearAll() {
+      if (!owner) throw Error("Owner access required");
+      return db.prepare("DELETE FROM memories").run().changes;
+    },
     connections(input?: unknown) {
       if (!owner) throw Error();
       let token;
