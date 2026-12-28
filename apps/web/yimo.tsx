@@ -82,17 +82,12 @@ function Roles({
   );
 }
 
-async function assign(
-  userId: string,
-  id: string,
-  space: Access,
-  allowImport = false,
-) {
+async function assign(userId: string, id: string, allowImport: boolean) {
   const { error } = await db!.from("agent_connections").upsert({
     user_id: userId,
     client_id: id,
     allow_import: allowImport,
-    space,
+    space: "both",
   });
   if (error) throw error;
 }
@@ -149,7 +144,10 @@ function Connections({ user }: { user: User | null }) {
     <section>
       <h2>已连接的助手</h2>
       <p>
-        助手只能访问已授权的空间。切换后请新开对话，已有对话可能保留先前读取的内容。
+        {local
+          ? "助手只能访问已授权的空间。"
+          : "新授权的助手共用一份记忆库。旧连接保留原有权限，如需访问全部共享记忆，请撤销后重新授权。"}
+        已有对话可能保留先前读取的内容。
       </p>
       {items.map((item) => (
         <div className="identity" key={item.id}>
@@ -157,23 +155,18 @@ function Connections({ user }: { user: User | null }) {
             <strong>{item.name}</strong>
             <br />
             <small>
-              {item.space ? spaces[item.space] + "空间" : "待选择空间"} ·{" "}
-              {String(item.id).slice(0, 8)}
+              {item.space === "both"
+                ? "全部共享记忆"
+                : item.space
+                  ? "仅" + spaces[item.space] + "权限"
+                  : "请重新授权"}{" "}
+              · {String(item.id).slice(0, 8)}
             </small>
           </div>
           {item.space && (
             <details>
               <summary>首次导入{item.allowImport ? "" : "（已关闭）"}</summary>
-              <p>
-                {(["personal", "work"] as const)
-                  .filter((key) => item.space === "both" || item.space === key)
-                  .map(
-                    (key) =>
-                      spaces[key] +
-                      (item.completed?.includes(key) ? "已提交" : "未导入"),
-                  )
-                  .join(" · ")}
-              </p>
+              <p>{item.completed?.length ? "已提交过首次整理" : "尚未提交"}</p>
               <button
                 disabled={busy}
                 onClick={() =>
@@ -184,12 +177,12 @@ function Connections({ user }: { user: User | null }) {
                         id: item.id,
                         allow: !item.allowImport,
                       });
-                    await assign(
-                      user!.id,
-                      String(item.id),
-                      item.space!,
-                      !item.allowImport,
-                    );
+                    const { error } = await db!
+                      .from("agent_connections")
+                      .update({ allow_import: !item.allowImport })
+                      .eq("user_id", user!.id)
+                      .eq("client_id", String(item.id));
+                    if (error) throw error;
                     await load();
                   })
                 }
@@ -239,29 +232,30 @@ function Connections({ user }: { user: User | null }) {
               )}
             </details>
           )}
-          <Roles
-            value={item.space}
-            disabled={busy}
-            choose={(space) => {
-              if (
-                space === item.space ||
-                !confirm(
-                  "将 " +
-                    item.name +
-                    " 的访问范围设为" +
-                    spaces[space] +
-                    "空间？已有记忆不会移动。修改后首次导入将关闭。",
+          {local && (
+            <Roles
+              value={item.space}
+              disabled={busy}
+              choose={(space) => {
+                if (
+                  space === "both" ||
+                  space === item.space ||
+                  !confirm(
+                    "将 " +
+                      item.name +
+                      " 的访问范围设为" +
+                      spaces[space] +
+                      "空间？已有记忆不会移动。修改后首次导入将关闭。",
+                  )
                 )
-              )
-                return;
-              void run(async () => {
-                if (local && space !== "both")
-                  return localChange({ action: "change", id: item.id, space });
-                await assign(user!.id, String(item.id), space);
-                await load();
-              }, "已保存，下一次请求生效。");
-            }}
-          />
+                  return;
+                void run(
+                  () => localChange({ action: "change", id: item.id, space }),
+                  "已保存，下一次请求生效。",
+                );
+              }}
+            />
+          )}
           <button
             disabled={busy}
             onClick={() => {
@@ -441,7 +435,7 @@ function CloudGuide() {
               <span role="status">{status}</span>
             </li>
             <li>{guide.next}</li>
-            <li>在 Yimo 授权页选择记忆空间，点击「允许访问」。</li>
+            <li>在 Yimo 授权页核对账号，点击「允许访问」。</li>
           </ol>
           <p>回到 {agent}，试着问「用 Yimo 查一下我的记忆」。</p>
           {agent === "Codex" && (
@@ -536,9 +530,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
       setPending("");
     }
   }
-  const [selected, chooseRole] = useState<Space[]>([]);
-  const [allowImport, setImport] = useState(false);
-  const role = selected.length === 2 ? "both" : selected[0];
+  const [allowImport, setImport] = useState(true);
   const [authorizing, setAuthorizing] = useState(false);
   const [user, setUser] = useState<User | null>(null),
     [ready, start] = useState(false),
@@ -644,35 +636,12 @@ export default function Yimo({ home = false }: { home?: boolean }) {
         <b>✳ Yimo</b>
         {details && details.user.id === user?.id ? (
           <>
-            <h2>{details.client.name} 请求访问记忆库</h2>
+            <h2>{details.client.name} 请求访问你的记忆库</h2>
             <small>{user.email}</small>
-            <fieldset disabled={authorizing}>
-              <legend>选择记忆空间（可多选）</legend>
-              {(["personal", "work"] as const).map((space) => (
-                <label key={space}>
-                  <input
-                    type="checkbox"
-                    name="memory-space"
-                    checked={selected.includes(space)}
-                    onChange={() =>
-                      chooseRole((prev) =>
-                        prev.includes(space)
-                          ? prev.filter((key) => key !== space)
-                          : [...prev, space],
-                      )
-                    }
-                  />
-                  <span>
-                    <strong>{spaces[space]}权限</strong>
-                    <small>
-                      {space === "personal"
-                        ? "生活、兴趣、个人偏好"
-                        : "项目、任务、工作习惯"}
-                    </small>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
+            <p>
+              允许 {details.client.name}{" "}
+              读取和更新你的全部共享记忆，包括生活和工作内容。仅自己可见的记录不会共享。
+            </p>
             <label>
               <input
                 type="checkbox"
@@ -689,15 +658,16 @@ export default function Yimo({ home = false }: { home?: boolean }) {
               </span>
             </label>
             <p>
-              此应用可读写所选空间的记忆。助手可以删除自己或其他助手写入的条目。手动编辑过的条目只能由你修改或删除。
+              助手可以删除由助手写入、未经你编辑的记忆。
               {details.scope === "email" && "它还会获得你的邮箱地址。"}
-              你可以在「连接助手」中更改或撤销授权。
+              你可以随时在「连接助手」中撤销授权。
             </p>
-            <small>
-              同一应用的已有连接也会使用这个空间。请只授权给你信任的应用。
-            </small>
+            <small>本次授权也适用于同一应用的已有连接。</small>
             <details>
               <summary>查看授权详情</summary>
+              <p>
+                助手可以删除其他助手写入的条目。手动编辑过的条目只能由你修改或删除。
+              </p>
               授权后返回以下地址
               <pre>{details.redirect_uri}</pre>
               请求的账号权限：
@@ -708,7 +678,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                 (op, i) => (
                   <button
                     key={op}
-                    disabled={authorizing || (!!i && !role)}
+                    disabled={authorizing}
                     className={i ? "on" : ""}
                     onClick={async () => {
                       setAuthorizing(true);
@@ -718,26 +688,15 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                         });
                         if (error || !data) throw error;
                         if (i)
-                          await assign(
-                            user.id,
-                            details.client.id,
-                            role!,
-                            allowImport,
-                          );
+                          await assign(user.id, details.client.id, allowImport);
                         location.assign(data.redirect_url);
                       } catch {
-                        notify(
-                          "连接未完成，请在「连接助手」检查角色和授权后重试。",
-                        );
+                        notify("连接未完成，请在「连接助手」检查授权后重试。");
                         setAuthorizing(false);
                       }
                     }}
                   >
-                    {!i
-                      ? "拒绝"
-                      : role
-                        ? `允许访问${spaces[role]}记忆`
-                        : "请先选择记忆空间"}
+                    {i ? "允许访问" : "拒绝"}
                   </button>
                 ),
               )}
@@ -944,7 +903,9 @@ function Library({ user }: { user: User | null }) {
     revision.current++;
     warn("");
   }
-  const scoped = rows.filter((r) => r.space === "personal" || r.space === "work");
+  const scoped = rows.filter(
+    (r) => r.space === "personal" || r.space === "work",
+  );
   const privateRows = rows.filter((r) => !r.space);
   return (
     <>
@@ -1201,17 +1162,10 @@ function Library({ user }: { user: User | null }) {
               <h2>{edit.id ? "编辑" : "新建"}记忆</h2>
               <label>
                 助手访问权限
-                <select
-                  name="space"
-                  defaultValue={edit.space || ""}
-                >
+                <select name="space" defaultValue={edit.space || ""}>
                   {!edit.space && <option value="">待分配 · 仅自己</option>}
-                  <option value="personal">
-                    仅限获个人权限的助手
-                  </option>
-                  <option value="work">
-                    仅限获工作权限的助手
-                  </option>
+                  <option value="personal">仅限获个人权限的助手</option>
+                  <option value="work">仅限获工作权限的助手</option>
                 </select>
               </label>
               <label>
