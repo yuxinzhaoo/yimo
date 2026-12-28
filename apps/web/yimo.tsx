@@ -22,23 +22,10 @@ type Memory = {
   source: string;
   updated_at: string;
 };
-const samples = [
-  "先给结论，再解释细节",
-  "Yimo 的设计方向",
-  "周末的城市散步",
-].map((title, i) => ({
-  title,
-  id: String(i),
-  category: ["偏好", "项目", "生活"][i],
-  content: [
-    "回答技术问题时，先告诉我推荐方案和理由，再列出具体步骤。",
-    "让不同的个人助手共享同一份记忆。用户可以随时查看、修改和删除。",
-    "喜欢有独立书店和咖啡馆的街区，步行路线控制在五公里以内。",
-  ][i],
-  version: 1,
-  updated_at: "",
-  source: "示例",
-}));
+const sections = {
+  personal: ["个人简介", "生活经历", "兴趣爱好", "个人偏好", "近期目标"],
+  work: ["职业概况", "工作经历", "专业技能", "项目经历", "工作偏好"],
+};
 const tabs = ["记忆库", "连接助手", "设置"];
 type Space = "personal" | "work";
 type Access = Space | "both";
@@ -52,8 +39,7 @@ type Connection = {
 const accessOptions: Access[] = local
   ? ["personal", "work"]
   : ["personal", "work", "both"];
-const initMessage =
-  "请调用 Yimo 的 get_onboarding，按授权范围整理尚未导入的空间，跳过敏感信息和推测。结合已有简历告诉我你对我的第一印象。";
+const initMessage = `请先调用 Yimo 的 get_onboarding。确认允许导入后，用 import_memories 分别填写尚未导入的简历。个人记忆按${sections.personal.join("、")}整理，工作记忆按${sections.work.join("、")}整理。每个栏目只写一段，用栏目名作为 category 和 title。只写已知事实，跳过空栏目、敏感信息和推测。最后结合简历告诉我你的第一印象。`;
 const spaces = { personal: "个人", work: "工作", both: "个人和工作" };
 
 function Roles({
@@ -191,6 +177,24 @@ function Connections({ user }: { user: User | null }) {
               >
                 {item.allowImport ? "关闭首次导入" : "允许从助手导入已有信息"}
               </button>
+              {item.allowImport && !!item.completed?.length && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const { error } = await db!
+                        .from("agent_connections")
+                        .update({ completed: [] })
+                        .eq("user_id", user!.id)
+                        .eq("client_id", String(item.id));
+                      if (error) throw error;
+                      await load();
+                    }, "已重置导入状态，请重新发送初始化消息。")
+                  }
+                >
+                  重新允许导入
+                </button>
+              )}
               {item.allowImport && (
                 <>
                   <p>助手没有自动开始？把这句话发给它。</p>
@@ -818,14 +822,10 @@ function Library({ user }: { user: User | null }) {
     Memory,
     "title" | "content" | "category" | "version"
   > & { memory_id: string };
-  const [clearing, setClearing] = useState(false);
-  const [notice, setNotice] = useState("");
   const revision = useRef(0);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [rows, set] = useState<Memory[]>(db || local ? [] : samples),
+  const [rows, set] = useState<Memory[]>([]),
     [tab, go] = useState(0),
-    [q, search] = useState(""),
-    [cat, filter] = useState(""),
     [edit, open] = useState<Partial<Memory> | null>(null),
     [space, selectSpace] = useState<Space>("personal"),
     [error, warn] = useState("");
@@ -889,58 +889,12 @@ function Library({ user }: { user: User | null }) {
     }
     set((old) => [...(form ? [item] : []), ...old.filter((x) => x.id !== id)]);
     open(null);
-    setNotice("");
+    revision.current++;
     if (item.space) selectSpace(item.space);
     warn("");
-    search("");
-    filter("");
-  }
-  async function clearLibrary() {
-    if (
-      clearing ||
-      !confirm(
-        "永久删除" +
-          (local ? "本机" : user?.email || "当前账号") +
-          "的全部记忆？\n包括个人、工作和仅自己可见的记录，不受搜索或分类筛选影响。操作无法撤销。" +
-          (local ? "" : "\n保留正文指纹，阻止助手重新写入相同内容。"),
-      )
-    )
-      return;
-    setClearing(true);
-    warn("");
-    setNotice("");
-    try {
-      if (local) await localClient.clearAll();
-      else if (db && user) {
-        const { error } = await db
-          .from("memories")
-          .delete()
-          .eq("user_id", user.id);
-        if (error) throw error;
-      } else return;
-      revision.current++;
-      set([]);
-      setSuggestions([]);
-      search("");
-      filter("");
-      setNotice("已清空全部记忆。");
-    } catch {
-      warn("未能确认清空结果，请刷新后查看。");
-    } finally {
-      setClearing(false);
-    }
   }
   const scoped = rows.filter((r) => r.space === space);
-  const matches = (r: Memory) =>
-    [r.title, r.content, r.category, r.source]
-      .join(" ")
-      .toLowerCase()
-      .includes(q.toLowerCase());
-  const shown = scoped.filter(
-    (r) => (!cat || cat === r.category) && matches(r),
-  );
-  const privateRows =
-    space === "personal" ? rows.filter((r) => !r.space && matches(r)) : [];
+  const privateRows = rows.filter((r) => !r.space);
   return (
     <>
       <header>
@@ -1104,61 +1058,34 @@ function Library({ user }: { user: User | null }) {
                 <p role="status">{report}</p>
               </>
             )}
+            {privateRows.length > 0 && (
+              <details>
+                <summary>未分配的旧记录（仅自己可见）</summary>
+                {privateRows.map((row) => (
+                  <button key={row.id} onClick={() => open(row)}>
+                    {row.title}
+                  </button>
+                ))}
+              </details>
+            )}
             {db && <button onClick={showAccount}>退出登录</button>}
           </section>
         ) : (
           <>
-            <div className="hero">
-              <strong>MEMORY LIBRARY</strong>
-              <h1>我的记忆库</h1>
-              <button className="on" onClick={() => open({})}>
-                ＋ 新建记忆
-              </button>
-            </div>
-            <div className="roles library-spaces">
-              {(["personal", "work"] as const).map((key) => (
-                <button
-                  key={key}
-                  aria-pressed={space === key}
-                  className={space === key ? "on" : ""}
-                  onClick={() => {
-                    setNotice("");
-                    selectSpace(key);
-                    filter("");
-                    search("");
-                  }}
-                >
-                  {spaces[key]}记忆
-                </button>
-              ))}
-              {(local || user) && (
-                <button
-                  className="clear-library"
-                  disabled={clearing || !rows.length}
-                  onClick={clearLibrary}
-                >
-                  {clearing ? "正在清空…" : "清空全部记忆"}
-                </button>
-              )}
-            </div>
-            {notice && !rows.length && <p role="status">{notice}</p>}
-            <div className="bar">
-              {["", ...new Set(scoped.map((r) => r.category))].map((c) => (
-                <button
-                  key={c}
-                  className={c === cat ? "on" : ""}
-                  onClick={() => filter(c)}
-                >
-                  {c || "全部"} ·{" "}
-                  {scoped.filter((r) => !c || r.category === c).length}
-                </button>
-              ))}
-              <input
-                placeholder="搜索记忆…"
-                value={q}
-                onChange={(e) => search(e.target.value)}
-              />
-            </div>
+            <article className="resume-sheet">
+              <div className="resume-switch" role="group" aria-label="切换简历">
+                {(["personal", "work"] as const).map((key) => (
+                  <button
+                    key={key}
+                    aria-pressed={space === key}
+                    onClick={() => selectSpace(key)}
+                  >
+                    {spaces[key]}记忆
+                  </button>
+                ))}
+              </div>
+              <Profile rows={scoped} space={space} open={open} />
+            </article>
             {suggestions.map((proposal) => {
               const original = scoped.find(
                 (row) =>
@@ -1204,21 +1131,6 @@ function Library({ user }: { user: User | null }) {
                 </section>
               );
             })}
-            <Profile rows={shown} open={open} />
-            {!shown.length && !notice && (
-              <section>
-                {q || cat ? "没有找到匹配的记忆" : `暂无${spaces[space]}记忆`}
-              </section>
-            )}
-            {privateRows.length > 0 && (
-              <details>
-                <summary>仅自己可见的记录（{privateRows.length}）</summary>
-                <p>
-                  这些记录尚未分配空间，助手无法访问。点击记录可修改所属空间。
-                </p>
-                <Profile rows={privateRows} open={open} />
-              </details>
-            )}
           </>
         )}
         {edit && (
@@ -1241,7 +1153,7 @@ function Library({ user }: { user: User | null }) {
                   name="space"
                   defaultValue={edit.id ? edit.space || "" : space}
                 >
-                  <option value="">待分配 · 仅自己</option>
+                  {!edit.space && <option value="">待分配 · 仅自己</option>}
                   <option value="personal">
                     个人 · 已授权个人空间的助手可访问
                   </option>
@@ -1265,7 +1177,7 @@ function Library({ user }: { user: User | null }) {
                   name="category"
                   required
                   maxLength={32}
-                  defaultValue={edit.category || cat || "其他"}
+                  defaultValue={edit.category || "其他"}
                 />
               </label>
               <label>
@@ -1309,63 +1221,36 @@ function Library({ user }: { user: User | null }) {
 
 function Profile({
   rows,
+  space,
   open,
 }: {
   rows: Memory[];
+  space: Space;
   open: (row: Memory) => void;
 }) {
-  const sections = new Map<string, Memory[]>();
-  for (const row of rows) {
-    const group = sections.get(row.category) ?? [];
-    group.push(row);
-    sections.set(row.category, group);
-  }
-  function progress(items: Memory[]) {
-    const projects = new Map<string, Memory[]>();
-    for (const item of items) {
-      const project = item.title.replace(/^\d{4}-\d{2}-\d{2} \| /, "");
-      const group = projects.get(project) ?? [];
-      group.push(item);
-      projects.set(project, group);
-    }
-    return [...projects].map(([project, days]) => {
-      days.sort((a, b) => b.title.localeCompare(a.title));
-      return (
-        <div key={project}>
-          {entry(days[0])}
-          {days.length > 1 && (
-            <details>
-              <summary>
-                {project} · 以前的进展（{days.length - 1}）
-              </summary>
-              {days.slice(1).map(entry)}
-            </details>
-          )}
-        </div>
-      );
-    });
-  }
-  function entry(row: Memory) {
-    return (
-      <button className="profile-entry" key={row.id} onClick={() => open(row)}>
-        <strong>{row.title}</strong>
-        <small>
-          {row.updated_at.slice(0, 10)} · {row.source}
-        </small>
-        <span>{row.content}</span>
-      </button>
-    );
-  }
+  const headings = new Set([
+    ...sections[space],
+    ...rows.map((row) => row.category),
+  ]);
   return (
-    <div className="resume">
-      {[...sections]
-        .sort(([a], [b]) => Number(b === "每日进展") - Number(a === "每日进展"))
-        .map(([category, items]) => (
-          <section key={category}>
-            <h2>{category}</h2>
-            {category === "每日进展" ? progress(items) : items.map(entry)}
-          </section>
-        ))}
-    </div>
+    <dl className="resume-body">
+      {[...headings].map((heading) => {
+        const entries = rows.filter((row) => row.category === heading);
+        return (
+          <div key={heading}>
+            <dt>{heading}</dt>
+            <dd>
+              {!entries.length && <span aria-label="暂无内容">—</span>}
+              {entries.map((row) => (
+                <button key={row.id} onClick={() => open(row)}>
+                  {row.title !== heading && <strong>{row.title} · </strong>}
+                  {row.content}
+                </button>
+              ))}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }

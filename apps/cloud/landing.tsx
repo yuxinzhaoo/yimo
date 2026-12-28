@@ -110,7 +110,7 @@ export default function Landing({ children, signedIn = false }: { children?: Rea
         <div className="notes">
           <div>
             <h3>自己管理记忆</h3>
-            按分类和关键词查找内容。打开记忆卡片，随时修正或删除过时的信息。
+            分别查看个人和工作简历，点击内容即可修正或删除。
           </div>
           <div>
             <h3>决定何时记忆</h3>

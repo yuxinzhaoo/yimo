@@ -49,10 +49,10 @@ Skip sensitive data, guesses and unclear items. Never re-import retrieved memori
 Recall relevant authorized profile entries and give a brief first impression in the user's language,
 distinguishing existing Yimo facts from new observations. Report actual counts and flag conflicts.
 For work or shared output use work only unless explicitly asked. Ask if scope is unclear.
-Respect manual mode. In automatic mode record meaningful task progress in category 每日进展
-using the exact title "YYYY-MM-DD | project name" (user's local date) and progress plus next steps in content.
-Recall the title in the target space first. Merge existing progress by id/version; on conflict recall again,
-never overwrite a previous day. A pending approval means the user must confirm in Yimo.`
+Organize the two resumes into short sections. Use each section name as both title and category.
+Personal: 个人简介, 生活经历, 兴趣爱好, 个人偏好, 近期目标. Work: 职业概况, 工作经历, 专业技能, 项目经历, 工作偏好.
+Skip unknown sections. Do not create daily logs. Recall and merge an existing section before updating it.
+A pending approval means the user must confirm in Yimo.`
           : ""),
     },
   );
