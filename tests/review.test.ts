@@ -1,0 +1,161 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+
+test("first impressions: combined cap, owner-only review, ongoing capture and conflicts", async () => {
+  const db = new PGlite();
+  try {
+    const uid = "00000000-0000-4000-8000-000000000001";
+    await db.exec(`create role anon; create role authenticated; create schema auth;
+ create table auth.users(id uuid primary key); insert into auth.users values ('${uid}');
+ grant usage on schema auth to authenticated;
+ create function auth.uid() returns uuid language sql as $$ select current_setting('test.uid')::uuid $$;
+ create function auth.jwt() returns jsonb language sql as $$ select current_setting('test.jwt')::jsonb $$;`);
+    for (const file of readdirSync("supabase/migrations")
+      .filter((f) => f.endsWith(".sql"))
+      .sort())
+      await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
+    const owner = `set test.jwt='{}'`,
+      agent = `set test.jwt='{"client_id":"Muse"}'`;
+    await db.exec(`set role authenticated; set test.uid='${uid}'; ${owner};
+ insert into agent_connections(client_id,space,allow_import) values('Muse','both',true); ${agent}`);
+    const query = async (sql: string, args: unknown[] = []) =>
+      (await db.query<{ v: unknown }>(sql, args)).rows[0]?.v;
+    const batch = (space: string, entries: unknown[]) =>
+      query("select import_memories($1,$2) v", [
+        space,
+        JSON.stringify(entries),
+      ]);
+    const capture = (entry: unknown) =>
+      query("select capture_fact($1) v", [JSON.stringify(entry)]);
+    const fact = {
+      title: "周报格式",
+      content: "周五先列三项风险",
+      space: "work",
+    };
+    assert.deepEqual(
+      await batch("work", [
+        fact,
+        fact,
+        { title: "工资", content: "财务记录" },
+        { title: "password", content: "placeholder" },
+      ]),
+      { status: "submitted", queued: 2, remaining: 6 },
+    );
+    assert.equal(await query("select count(*) v from fact_reviews"), 0);
+    assert.equal(
+      await query("select count(*) v from search_memories('',30)"),
+      0,
+    );
+    await assert.rejects(
+      db.exec(
+        "insert into memories(title,space,content) values('x','work','x')",
+      ),
+    );
+    const more = Array.from({ length: 7 }, (_, i) => ({
+      title: "习惯" + i,
+      content: "事实" + i,
+    }));
+    await assert.rejects(batch("personal", more));
+    await batch("personal", more.slice(0, 6));
+    await db.exec(owner);
+    assert.equal(await query("select count(*) v from fact_reviews"), 8);
+    assert.equal(
+      await query("select sensitive v from fact_reviews where title='工资'"),
+      true,
+    );
+    const id = await query(
+      "select id v from fact_reviews where title='周报格式'",
+    );
+    await db.exec(agent);
+    await assert.rejects(
+      query("select decide_fact($1,'keep',null,null,null) v", [id]),
+    );
+    await db.exec(owner);
+    await query("select decide_fact($1,'keep','每周五先列风险',null,null) v", [
+      id,
+    ]);
+    await query(
+      "select decide_fact(id,'reject',null,null,null) v from fact_reviews where sensitive",
+    );
+    await db.exec(`insert into agent_connections(client_id,space) values ('Other','work');
+      set test.jwt='{"client_id":"Other"}'`);
+    assert.equal(await query("select count(*) v from fact_reviews"), 0);
+    assert.deepEqual(await capture({ ...fact, content: "财务记录" }), {
+      status: "blocked",
+    });
+    await assert.rejects(capture({ ...fact, space: "personal" }));
+    await db.exec(agent);
+    assert.equal(
+      await query("select content v from search_profile('周五',10,'work')"),
+      "每周五先列风险",
+    );
+    assert.deepEqual(await capture({ ...fact, content: "每周五先列风险" }), {
+      status: "duplicate",
+    });
+    assert.deepEqual(
+      await capture({ ...fact, title: "语言", content: "使用中文" }),
+      { status: "saved" },
+    );
+    assert.deepEqual(
+      await capture({ ...fact, title: "健康", content: "检查情况" }),
+      { status: "pending_approval" },
+    );
+    assert.deepEqual(
+      await capture({ ...fact, title: "凭据", content: "API_KEY=placeholder" }),
+      { status: "blocked" },
+    );
+    const existing = (
+      await db.query<{ id: string; version: number }>(
+        "select id,version from memories where title='语言'",
+      )
+    ).rows[0];
+    assert.deepEqual(
+      await capture({ ...existing, title: "语言", content: "使用英语" }),
+      { status: "pending_approval" },
+    );
+    assert.equal(await query("select count(*) v from memories"), 2);
+    await db.exec(owner);
+    await query(
+      "select decide_fact(id,'keep',null,original,expected) v from fact_reviews where title='语言'",
+    );
+    assert.equal(
+      await query("select content v from memories where title='语言'"),
+      "使用英语",
+    );
+    await db.exec(agent);
+    assert.equal(
+      await query("select count(*) v from recall_facts('',null,10)"),
+      0,
+    );
+    assert.equal(
+      await query("select count(*) v from recall_facts('检查情况',null,10)"),
+      0,
+    );
+    assert.equal(
+      await query("select count(*) v from recall_facts('语言','personal',10)"),
+      0,
+    );
+    assert.equal(
+      await query("select content v from recall_facts('语言','work',10)"),
+      "使用英语",
+    );
+    const state = {
+      ...fact,
+      title: "Yimo 进展",
+      kind: "status",
+      content: "正在测试 Muse",
+    };
+    await assert.rejects(capture(state));
+    assert.deepEqual(await capture({ ...state, as_of: "2026-12-26" }), {
+      status: "saved",
+    });
+    assert.equal(
+      await query("select content v from recall_facts('Yimo 进展','work',1)"),
+      "截至 2026-12-26，正在测试 Muse",
+    );
+  } finally {
+    await db.close();
+  }
+});

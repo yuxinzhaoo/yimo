@@ -427,3 +427,10 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
 @media (max-width: 540px) {
   .resume-body div { grid-template-columns: 1fr; gap: 8px; padding: 16px 0; }
 }
+
+.fact-queue { max-width: 820px; overflow-wrap: anywhere; }
+.fact-queue article { padding: 18px 0; border-top: 1px solid #e6e3ef; }
+.fact-queue small { color: #5140bd; font-weight: 600; }
+.fact-queue .sensitive { border-left: 3px solid #be344b; padding-left: 16px; }
+.fact-queue .sensitive small, .fact-queue .sensitive p { color: #a3213a; }
+.fact-queue textarea { width: 100%; margin-top: 10px; }

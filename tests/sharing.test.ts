@@ -13,21 +13,27 @@ test("two MCP clients share a record and reject stale updates", async () => {
     const db = createClient("http://localhost:54321", "mock", {
       global: {
         fetch: async (input, init) => {
-          if (
-            new URL(String(input)).pathname ===
-            "/rest/v1/rpc/suggest_profile_edit"
-          ) {
-            // These entries were created via MCP and do not need user approval.
-            return Response.json(false);
+          const url = new URL(String(input));
+          if (url.pathname.endsWith("/rpc/recall_facts")) {
+            const { needle } = JSON.parse(String(init?.body));
+            return Response.json(
+              [...records.values()].filter((row) => row.title === needle),
+            );
           }
-          const params = new URL(String(input)).searchParams;
-          const method = init?.method;
+          const params = url.searchParams;
+          const fact = url.pathname.endsWith("/rpc/capture_fact")
+            ? JSON.parse(String(init?.body)).fact
+            : undefined;
+          const method = fact?.id ? "PATCH" : init?.method;
           if (method === "GET") return Response.json([...records.values()]);
-          const id = params.get("id")?.slice(3) ?? crypto.randomUUID();
+          const id =
+            fact?.id ?? params.get("id")?.slice(3) ?? crypto.randomUUID();
           const row = records.get(id);
           if (
             method !== "POST" &&
-            (!row || String(row.version) !== params.get("version")?.slice(3))
+            (!row ||
+              String(row.version) !==
+                (fact ? String(fact.version) : params.get("version")?.slice(3)))
           ) {
             return Response.json({ message: "conflict" }, { status: 406 });
           }
@@ -36,7 +42,7 @@ test("two MCP clients share a record and reject stale updates", async () => {
             return Response.json({ id });
           }
           const updated = {
-            ...JSON.parse(String(init?.body)),
+            ...fact,
             id,
             version: Number(row?.version ?? 0) + 1,
           };
@@ -59,7 +65,10 @@ test("two MCP clients share a record and reject stale updates", async () => {
     const fact = { title: "偏好", content: "简短" };
     await a.callTool({ name: "remember", arguments: fact });
     const recall = async (client: Client) => {
-      const result = await client.callTool({ name: "recall", arguments: {} });
+      const result = await client.callTool({
+        name: "recall",
+        arguments: { query: "偏好" },
+      });
       return JSON.parse((result.content as { text: string }[])[0].text);
     };
     const [row] = await recall(b);

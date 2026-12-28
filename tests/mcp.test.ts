@@ -61,10 +61,10 @@ test("cloud onboarding and pending edits through MCP", async () => {
         if (name === "import_memories") {
           assert.equal(args.target, "work");
           assert.equal(args.entries[0].content, "Example");
-          return Response.json({ imported: 1 });
+          return Response.json({ queued: 1 });
         }
-        assert.equal(name, "suggest_profile_edit");
-        return Response.json(true);
+        assert.equal(name, "capture_fact");
+        return Response.json({ status: "pending_approval" });
       },
     },
   });
@@ -93,7 +93,7 @@ test("cloud onboarding and pending edits through MCP", async () => {
   const entry = { title: "Project", content: "Example" };
   assert.equal(
     (await call("import_memories", { space: "work", memories: [entry] }))
-      .imported,
+      .queued,
     1,
   );
   assert.equal(

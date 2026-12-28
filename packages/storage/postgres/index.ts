@@ -9,17 +9,18 @@ export function postgres(db: SupabaseClient): Store {
   const table = () => db.from("memories");
   return {
     async read(query, limit, space) {
+      if (limit !== undefined && !query.trim()) return [];
       const request = query
         ? db
-            .rpc(space ? "search_profile" : "search_memories", {
+            .rpc("recall_facts", {
               needle: query,
-              max_rows: limit,
-              ...(space ? { target: space } : {}),
+              target: space ?? null,
+              max_rows: limit ?? 30,
             })
             .select(fields)
         : table().select(fields).order("updated_at", { ascending: false });
       if (space) request.eq("space", space);
-      const { data, error } = await (limit ? request.limit(limit) : request);
+      const { data, error } = await request;
       if (error) throw error;
       if (!Array.isArray(data)) throw new Error("Invalid response");
       return data.map((row) =>
@@ -88,8 +89,7 @@ export function onboarding(db: SupabaseClient) {
   }
   return {
     status: () => rpc("get_onboarding"),
-    suggest: (entry_id: string, expected: number, proposal: unknown) =>
-      rpc("suggest_profile_edit", { entry_id, expected, proposal }),
+    capture: (fact: unknown) => rpc("capture_fact", { fact }),
     importBatch: (target: string, entries: unknown[]) =>
       rpc("import_memories", { target, entries }),
   };

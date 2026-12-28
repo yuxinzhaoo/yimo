@@ -19,7 +19,7 @@ npm run dev
 
 ## 连接 Supabase
 
-1. 创建专用 Supabase 项目。在 SQL Editor 中执行 [初始化 SQL](supabase/migrations/001_memories.sql) 一次。不要与其他使用相同 authenticated audience 的应用共享此项目。上线前依次执行 [002](supabase/migrations/002_yimo_source.sql)、[003 空间隔离](supabase/migrations/003_agent_spaces.sql) 和 [004 简历与助手初始化](supabase/migrations/004_profiles.sql)，已执行的迁移跳过。升级前备份。003 生效后旧连接暂停访问，用户需在「连接助手」分配角色，并在编辑记忆时分配空间。
+1. 创建专用 Supabase 项目。在 SQL Editor 中执行 [初始化 SQL](supabase/migrations/001_memories.sql) 一次。不要与其他使用相同 authenticated audience 的应用共享此项目。上线前依次执行 [002](supabase/migrations/002_yimo_source.sql)、[003 空间隔离](supabase/migrations/003_agent_spaces.sql)、[004 简历与助手初始化](supabase/migrations/004_profiles.sql) 和 [005 逐条确认](supabase/migrations/005_fact_review.sql)，已执行的迁移跳过。升级前备份。003 生效后旧连接暂停访问，用户需在「连接助手」分配角色，并在编辑记忆时分配空间。
 2. 复制 [环境变量模板](.env.local.example) 到 `.env.local`。填写项目 URL、Publishable Key 和实际站点根地址（无尾斜杠）。不要放入 service_role 或 secret key。改动后重启开发服务。
 3. 在 Authentication 中启用 Email，配置 Site URL。允许登录回调到站点根路径及 /oauth/consent?authorization_id= 后接授权 ID 的路径，限制到自己的确切域名。登录使用一次性邮件链接，生产前配置 SMTP。
 4. 启用 OAuth Server，Authorization Path 设置为 /oauth/consent，支持动态注册的客户端需要打开 Dynamic Client Registration。使用非对称 JWT 签名密钥。站点的 /.well-known/oauth-protected-resource/mcp 指向当前项目的 /auth/v1。MCP 要求含 client_id 的 Supabase OAuth access token，普通网页登录令牌不能调用此接口。
@@ -48,7 +48,7 @@ npm run dev
 | `apps/cloud/` | 云端登录首页、配置和 Streamable HTTP 传输 |
 | `apps/local/` | 本机 SQLite 接口、启动器和 STDIO 入口 |
 | `packages/memory-core/` | 字段校验、查询参数、写入与版本控制接口 |
-| `packages/mcp-server/` | 两种传输共用的四个工具定义 |
+| `packages/mcp-server/` | 基础工具与云端初始化、持续抓取规则 |
 | `packages/storage/` | PostgreSQL / Supabase 和 SQLite 适配器 |
 | `packages/ui/` | 两套界面共用的 JSON 迁移逻辑 |
 
@@ -64,6 +64,6 @@ npm run dev
 
 ### 云端简历升级
 
-先在测试库执行 004，验证旧单空间连接和私有记录的隔离，再升级生产库和应用。旧连接默认不开启首次导入。双空间连接写入时必须指定 personal 或 work。授权后从「连接助手」展开「首次导入」可开关导入或复制触发消息。每个客户端每个空间首次提交限 50 条，空批次不标记完成。撤销连接会移除该连接的导入状态。
+先在测试库按序执行至 005，再升级生产库和应用。005 会禁止助手直接增改 memories，并替换导入接口，需同步发布新版服务。历史已生效数据不自动重审。要重新测试首次整理，请在「连接助手」打开首次导入并选择「重新允许导入」。重置不会清除已生效记忆和排除指纹。
 
-简历直接编辑 memories。手写条目的助手修改进入 profile_suggestions，用户审阅保存或保留原文。删除会留下按用户区分的正文指纹，跨空间限制 MCP 写回，不能识别语义改写。此机制不追溯迁移前的删除，也不影响用户自己重新录入。SQLite 本地版沿用原有权限和工具。
+每个助手每轮首次请求最多提交 8 条有效候选，个人和工作合计。get_onboarding 返回 remaining 和 completed_spaces，各空间按排序结果一次提交。只有本人可读取 fact_reviews 或逐条调用 decide_fact；待审内容不进入 memories。普通新增事实直接生效，冲突与敏感项待审。助手应发送 sensitive 标记，数据库用关键词补充检测。凭证禁止发送，常见格式由服务端额外拦截，关键词无法覆盖任意改写。云端 recall 使用关键词，空查询不返回记录。旧 profile_suggestions 仅保留对历史待审项的处理。SQLite 本地版保持原协议。
