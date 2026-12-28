@@ -19,6 +19,9 @@ export const localClient = {
   save: (entry: unknown) => request<Memory>("/api", "POST", entry),
   clearAll: () => request<number>("/api", "DELETE", { action: "clear-all" }),
   forget: (key: unknown) => request<boolean>("/api", "DELETE", key),
+  reviews: <T>() => request<T[]>("/config", "POST", { action: "reviews" }),
+  decide: (input: object) =>
+    request<boolean>("/config", "POST", { action: "decide", ...input }),
   connections: (input?: unknown) =>
     request<{
       items: { id: number; name: string; space: "personal" | "work" }[];

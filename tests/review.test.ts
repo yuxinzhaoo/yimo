@@ -155,6 +155,114 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
       await query("select content v from recall_facts('Yimo 进展','work',1)"),
       "截至 2026-12-26，正在测试 Muse",
     );
+    const statusKey = (
+      await db.query<{ id: string; version: number }>(
+        "select id,version from memories where title='Yimo 进展'",
+      )
+    ).rows[0];
+    const next = {
+      ...state,
+      ...statusKey,
+      operation: "update",
+      content: "正在测试 Today",
+      as_of: "2026-12-27",
+    };
+    assert.deepEqual(await capture(next), { status: "updated" });
+    await assert.rejects(capture(next));
+    assert.equal(
+      await query("select version v from memories where title='Yimo 进展'"),
+      2,
+    );
+    const portable = {
+      ...fact,
+      title: "文档格式",
+      type: "procedural",
+      tags: ["写作"],
+      memory_key: "workflow.document",
+      portable: true,
+      content: "修改文档时新增内容放在文末",
+    };
+    await db.exec(`${owner}; insert into agent_connections(client_id,space) values('Today','personal');
+      set test.jwt='{"client_id":"Other"}'`);
+    assert.deepEqual(await capture(portable), { status: "pending_approval" });
+    assert.equal(
+      await query(
+        "select count(*) v from memories where memory_key='workflow.document'",
+      ),
+      0,
+    );
+    await db.exec(owner);
+    assert.equal(
+      await query(
+        "select decide_fact(id,'personal',null,null,null) v from fact_reviews where portable",
+      ),
+      "kept",
+    );
+    await db.exec(`set test.jwt='{"client_id":"Other"}'`);
+    assert.equal(
+      await query(
+        "select count(*) v from memories where memory_key='workflow.document'",
+      ),
+      0,
+    );
+    await db.exec(`set test.jwt='{"client_id":"Today"}'`);
+    assert.equal(
+      await query(
+        "select type v from memories where memory_key='workflow.document'",
+      ),
+      "procedural",
+    );
+    assert.deepEqual(
+      await capture({
+        ...portable,
+        space: "personal",
+        portable: false,
+        title: "文档习惯",
+      }),
+      { status: "duplicate" },
+    );
+    assert.deepEqual(
+      await capture({
+        ...portable,
+        space: "personal",
+        portable: false,
+        title: "另一项目",
+        memory_key: "other.goal",
+        content: "项目二",
+      }),
+      { status: "saved" },
+    );
+    assert.deepEqual(
+      await capture({
+        ...portable,
+        space: "personal",
+        portable: false,
+        title: "另一标题",
+        content: "保留结构并在文末补充",
+        operation: "merge",
+        tags: ["结构"],
+      }),
+      { status: "pending_approval" },
+    );
+    await db.exec(owner);
+    assert.equal(
+      await query(
+        "select count(*) v from memory_sources where memory_id=(select id from memories where memory_key='workflow.document')",
+      ),
+      2,
+    );
+    assert.equal(
+      await query(
+        "select decide_fact(id,'keep',null,original,expected) v from fact_reviews where operation='merge'",
+      ),
+      "kept",
+    );
+    assert.deepEqual(
+      await query(
+        "select tags v from memories where memory_key='workflow.document'",
+      ),
+      ["写作", "结构"],
+    );
   } finally {
     await db.close();
   }

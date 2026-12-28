@@ -37,7 +37,16 @@ test("local STDIO and the UI share legacy SQLite rows and reject stale writes", 
     );
     assert.deepEqual(
       (await client.listTools()).tools.map((t) => t.name),
-      ["recall", "remember", "update_memory", "forget"],
+      [
+        "get_context",
+        "recall",
+        "get_memory",
+        "remember",
+        "update_memory",
+        "forget",
+        "get_onboarding",
+        "import_memories",
+      ],
     );
     assert.doesNotMatch(JSON.stringify(await call("recall", {})), /旧记录/);
     await ui.save({ ...(await ui.list())[0], space: "work" });
@@ -65,7 +74,18 @@ test("local STDIO and the UI share legacy SQLite rows and reject stale writes", 
     assert.ok(
       !(await call("update_memory", { ...key, ...entry, version: 2 })).isError,
     );
-    assert.ok(!(await call("forget", { ...key, version: 3 })).isError);
+    const [proposal] = storage.reviews();
+    assert.equal((await ui.list())[0].content, "更新");
+    storage.decide({
+      review_id: proposal.id,
+      decision: "keep",
+      edited: null,
+      seen_id: String(created.id),
+      seen_version: 2,
+    });
+    assert.equal((await ui.list())[0].content, "简短");
+    assert.ok((await call("forget", { ...key, version: 3 })).isError);
+    await ui.forget({ ...key, version: 3 });
     assert.equal((await ui.list()).length, 1);
     storage.connections({ action: "remove", id: 1 });
     assert.ok((await call("remember", entry)).isError);

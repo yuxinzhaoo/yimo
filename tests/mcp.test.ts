@@ -40,7 +40,9 @@ test("MCP tools/list over HTTP", async () => {
   assert.deepEqual(
     json.result.tools.map((t: { name: string }) => t.name),
     [
+      "get_context",
       "recall",
+      "get_memory",
       "remember",
       "update_memory",
       "forget",

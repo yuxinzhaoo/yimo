@@ -20,7 +20,8 @@ if (process.argv[2] === "ui") {
   });
   require(resolve(__dirname, "web/server.js"));
 } else {
-  createServer(sqlite(path, process.env.YIMO_CONNECTION || ""), true)
+  const store = sqlite(path, process.env.YIMO_CONNECTION || "");
+  createServer(store, true, store.agent)
     .connect(new StdioServerTransport())
     .catch((err) => {
       console.error(err);

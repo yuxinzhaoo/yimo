@@ -434,3 +434,5 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
 .fact-queue .sensitive { border-left: 3px solid #be344b; padding-left: 16px; }
 .fact-queue .sensitive small, .fact-queue .sensitive p { color: #a3213a; }
 .fact-queue textarea { width: 100%; margin-top: 10px; }
+.transfer-choice { display: block; margin: 10px 0; font-size: 14px; color: #4939af; }
+.transfer-choice input { margin: 0 8px 0 0; accent-color: #5844ca; }

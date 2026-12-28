@@ -1,31 +1,42 @@
+import { ranked } from "../../memory-core/engine";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Store } from "../../memory-core";
 
-const fields = "id,title,content,category,space,source,version,updated_at";
+const fields =
+  "id,title,content,category,space,source,version,updated_at,memory_key,type,tags,sensitive,core_override";
 
 // Always use the caller's Supabase session. RLS scopes the rows and the
 // database trigger assigns source, timestamps and versions.
 export function postgres(db: SupabaseClient): Store {
   const table = () => db.from("memories");
   return {
+    async byId(id) {
+      const { data, error } = await table()
+        .select(fields)
+        .eq("id", id)
+        .single();
+      if (error || !data) throw error || Error();
+      return data;
+    },
     async read(query, limit, space) {
-      if (limit !== undefined && !query.trim()) return [];
-      const request = query
-        ? db
-            .rpc("recall_facts", {
-              needle: query,
-              target: space ?? null,
-              max_rows: limit ?? 30,
-            })
-            .select(fields)
-        : table().select(fields).order("updated_at", { ascending: false });
-      if (space) request.eq("space", space);
-      const { data, error } = await request;
-      if (error) throw error;
-      if (!Array.isArray(data)) throw new Error("Invalid response");
-      return data.map((row) =>
-        row.source === "Memora" ? { ...row, source: "Yimo" } : row,
-      );
+      const rows = [];
+      for (;;) {
+        let request = table()
+          .select(fields)
+          .order("updated_at", { ascending: false })
+          .order("id");
+        if (space) request = request.eq("space", space);
+        const { data, error } = await request.range(
+          rows.length,
+          rows.length + 499,
+        );
+        if (error || !Array.isArray(data)) throw error || Error();
+        rows.push(...data);
+        if (data.length < 500) break;
+      }
+      return query
+        ? ranked(rows, { query, space }).slice(0, limit ?? 30)
+        : rows;
     },
     async create(entry) {
       const { data, error } = await table()
@@ -64,7 +75,9 @@ export function transferStore(client: SupabaseClient, owner: string) {
     for (;;) {
       const { data, error } = await client
         .from("memories")
-        .select("title,content,category,space")
+        .select(
+          "title,content,category,space,type,tags,memory_key,core_override,sensitive",
+        )
         .eq("user_id", owner)
         .order("id")
         .range(rows.length, rows.length + 499);
@@ -73,9 +86,11 @@ export function transferStore(client: SupabaseClient, owner: string) {
       if (data.length < 500) return rows;
     }
   };
-  const insert = async (rows: Record<string, string>[]) => {
+  const insert = async (rows: Record<string, unknown>[]) => {
     if ((await client.auth.getUser()).data.user?.id !== owner) throw Error();
-    const { error } = await client.from("memories").insert(rows);
+    const { error } = await client
+      .from("memories")
+      .insert(rows, { defaultToNull: false });
     if (error) throw error;
   };
   return { load, insert };

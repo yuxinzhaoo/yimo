@@ -17,6 +17,11 @@ export async function dispatch(req: Request, config = false) {
   const { sqlite } = await import("../../packages/storage/sqlite");
   const store = sqlite(process.env.YIMO_DB);
   try {
+    if (config && req.method === "POST") {
+      const body = await req.clone().json();
+      if (body?.action === "reviews") return json(store.reviews());
+      if (body?.action === "decide") return json(store.decide(body));
+    }
     if (config) {
       const { items, token } = store.connections(
         req.method === "POST" ? await req.json() : undefined,

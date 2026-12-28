@@ -19,7 +19,7 @@ npm run dev
 
 ## 连接 Supabase
 
-1. 创建专用 Supabase 项目。在 SQL Editor 中执行 [初始化 SQL](supabase/migrations/001_memories.sql) 一次。不要与其他使用相同 authenticated audience 的应用共享此项目。上线前依次执行 [002](supabase/migrations/002_yimo_source.sql)、[003 空间隔离](supabase/migrations/003_agent_spaces.sql)、[004 简历与助手初始化](supabase/migrations/004_profiles.sql) 和 [005 逐条确认](supabase/migrations/005_fact_review.sql)，已执行的迁移跳过。升级前备份。003 生效后旧连接暂停访问，用户需在「连接助手」分配角色，并在编辑记忆时分配空间。
+1. 创建专用 Supabase 项目。在 SQL Editor 中执行 [初始化 SQL](supabase/migrations/001_memories.sql) 一次。不要与其他使用相同 authenticated audience 的应用共享此项目。上线前依次执行 [002](supabase/migrations/002_yimo_source.sql)、[003 空间隔离](supabase/migrations/003_agent_spaces.sql)、[004 简历与助手初始化](supabase/migrations/004_profiles.sql)、[005 逐条确认](supabase/migrations/005_fact_review.sql) 和 [006 共享记忆](supabase/migrations/006_shared_memory.sql)，已执行的迁移跳过。升级前备份。003 生效后旧连接暂停访问，用户需在「连接助手」分配角色，并在编辑记忆时分配空间。
 2. 复制 [环境变量模板](.env.local.example) 到 `.env.local`。填写项目 URL、Publishable Key 和实际站点根地址（无尾斜杠）。不要放入 service_role 或 secret key。改动后重启开发服务。
 3. 在 Authentication 中启用 Email，配置 Site URL。允许登录回调到站点根路径及 /oauth/consent?authorization_id= 后接授权 ID 的路径，限制到自己的确切域名。登录使用一次性邮件链接，生产前配置 SMTP。
 4. 启用 OAuth Server，Authorization Path 设置为 /oauth/consent，支持动态注册的客户端需要打开 Dynamic Client Registration。使用非对称 JWT 签名密钥。站点的 /.well-known/oauth-protected-resource/mcp 指向当前项目的 /auth/v1。MCP 要求含 client_id 的 Supabase OAuth access token，普通网页登录令牌不能调用此接口。
@@ -64,6 +64,15 @@ npm run dev
 
 ### 云端简历升级
 
-先在测试库按序执行至 005，再升级生产库和应用。005 会禁止助手直接增改 memories，并替换导入接口，需同步发布新版服务。历史已生效数据不自动重审。要重新测试首次整理，请在「连接助手」打开首次导入并选择「重新允许导入」。重置不会清除已生效记忆和排除指纹。
+先在测试库按序执行至 006，再升级生产库和应用。005 会禁止助手直接增改 memories，并替换导入接口，需同步发布新版服务。历史已生效数据不自动重审。要重新测试首次整理，请在「连接助手」打开首次导入并选择「重新允许导入」。重置不会清除已生效记忆和排除指纹。
 
-每个助手每轮首次请求最多提交 8 条有效候选，个人和工作合计。get_onboarding 返回 remaining 和 completed_spaces，各空间按排序结果一次提交。只有本人可读取 fact_reviews 或逐条调用 decide_fact；待审内容不进入 memories。普通新增事实直接生效，冲突与敏感项待审。助手应发送 sensitive 标记，数据库用关键词补充检测。凭证禁止发送，常见格式由服务端额外拦截，关键词无法覆盖任意改写。云端 recall 使用关键词，空查询不返回记录。旧 profile_suggestions 仅保留对历史待审项的处理。SQLite 本地版保持原协议。
+每个助手每轮首次请求最多提交 8 条有效候选，个人和工作合计。get_onboarding 返回 remaining 和 completed_spaces，各空间按排序结果一次提交。只有本人可读取 fact_reviews 或逐条调用 decide_fact；待审内容不进入 memories。普通新增事实直接生效，冲突与敏感项待审。助手应发送 sensitive 标记，数据库用关键词补充检测。凭证禁止发送，常见格式由服务端额外拦截，关键词无法覆盖任意改写。云端 recall 使用关键词，空查询不返回记录。旧 profile_suggestions 仅保留对历史待审项的处理。SQLite 本地版也支持逐条确认。
+
+## 共享记忆升级与验收
+
+已执行 005 的云端库先备份，在测试库仅追加 006，验证后再对生产库执行同一迁移并发布应用。不要重复运行旧迁移。SQLite 在启动时升级本地表，升级前备份数据库。
+
+- 两个助手在同一账号和空间复用 memory_key。旧记录没有键时按标题匹配。助手负责识别同义表述，服务端检查键、版本、权限与审核状态。不同键的近义内容仍可能重复。
+- 用一个工作助手提交去除项目细节的 portable 新习惯。确认前个人助手查不到，在网页改存个人记忆后个人助手应能召回，工作助手不获得个人空间权限。
+- 用另一个同空间助手复查同一主题。相同内容不应产生第二条，过期版本应被拒绝，未解决的冲突不覆盖原值。执行 npm test 验证 SQLite 和 PGlite，再执行 npm run build 和 npm run build:local。
+- get_context 默认预算约 800 tokens，按字符估算。客户端决定是否主动调用。当前服务按授权范围读取后在内存排序，大型记忆库需要另行评估延迟和数据库检索方案。

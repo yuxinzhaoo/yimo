@@ -5,9 +5,8 @@
 ## Try it on the web
 
 1. [Sign in](https://yimo.dev/) with Google, GitHub, or an email link.
-2. Open **记忆库** (Library) and select **新建记忆** (New memory). Give the entry a title, category, and content.
-3. Try the title **Meeting notes**, category **Work**, and content **Put action items first, with an owner and due date for each.**
-4. Search for `Meeting notes` or filter by category. Select the card to edit or delete it.
+2. Open **记忆库** and choose Personal or Work. Review initial suggestions individually.
+3. In a connected assistant, say “Use Yimo to remember my meeting notes format. List actions first with owners and due dates.” Approve the suggestion on the web if prompted.
 
 ## Connect an assistant
 
@@ -19,7 +18,7 @@ https://yimo.dev/mcp
 
 Leave bearer tokens and custom headers blank. Save the connection, select **Sign in** if prompted, and authorize with the same Yimo account you used on the web. Repeat for each assistant.
 
-Choose Personal or Work on consent, or assign an existing client under **连接助手**. Edit the test memory to select the same space. Unassigned records are visible only in the web library.
+Choose Personal or Work on consent, or assign an existing client under **连接助手**. Use the same space for both assistants. Unassigned records are visible only in the web library.
 
 ## Verify shared memory
 
@@ -61,22 +60,15 @@ For clients that accept `mcpServers` and `streamableHttp`, merge the entry into 
 }
 ```
 
-## Choose when to use memory
+## How assistants use memory
 
-Open **连接助手** (Connect), select a mode, and copy the generated instructions into your assistant’s system prompt.
+Choose manual or automatic instructions in **连接助手**. Automatic calls depend on the client. A work-only assistant can propose a general habit stripped of work details. You decide whether to move it to Personal.
 
-- **Manual** — Ask explicitly, for example “Use Yimo to remember that I prefer dates in YYYY-MM-DD format.”
-- **Automatic** — Ask the assistant to look up relevant context before each task and save durable changes afterward. Your client controls when tools run. These instructions do not restrict permissions.
-
-| Tool | What it does |
-| --- | --- |
-| `recall` | Search titles, content, and categories by substring. An empty query lists recent entries. |
-| `remember` | Create a memory with a title, content, and optional category. |
-| `update_memory` | Replace an entry using its current ID and version. |
-| `forget` | Delete an entry using its current ID and version. |
-
-If a write conflicts with a newer edit, call `recall` again and review the latest version before retrying.
+- `get_onboarding` checks permission and `import_memories` proposes up to eight initial facts.
+- `get_context` returns a brief overview. Use `recall` for keywords, types or tags and `get_memory` for details by ID.
+- `remember` adds a fact. `update_memory` merges or updates by ID and version. Read again after a version conflict. Sensitive facts and unresolved conflicts require your approval.
+- `forget` deletes assistant-authored entries by ID and version unless you edited them.
 
 ## Privacy and access
 
-Each authorized assistant can read, create, change, and delete **memories in its assigned space**. Only authorize trusted clients. Keep passwords, access tokens, and private keys out of memories. To revoke access, go to **连接助手 → 撤销授权**. Existing access tokens may remain valid until they expire.
+Each authorized assistant has scoped access to **memories in its assigned space**. Only authorize trusted clients. Keep passwords, access tokens, and private keys out of memories. To revoke access, go to **连接助手 → 撤销授权**. Existing access tokens may remain valid until they expire.

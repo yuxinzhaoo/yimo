@@ -1,3 +1,4 @@
+import { metadata } from "./engine";
 import { z } from "zod";
 
 const text = (max: number) =>
@@ -18,14 +19,24 @@ export const identity = {
 };
 // The database enforces cloud space access.
 const record = z.object({
+  ...metadata,
+  sensitive: z.boolean().optional(),
+  core_override: z.enum(["auto", "pinned", "excluded"]).optional(),
   ...fields,
   space: z.enum(["personal", "work"]).nullish(),
 });
 const key = z.object(identity);
 export type Key = z.infer<typeof key>;
 export type Entry = z.infer<typeof record>;
-export type Memory = Entry & Key & { source: string; updated_at: string };
+export type Memory = Entry &
+  Key & {
+    sensitive?: boolean;
+    core_override?: "auto" | "pinned" | "excluded";
+    source: string;
+    updated_at: string;
+  };
 export interface Store {
+  byId(id: Key["id"]): Promise<Memory>;
   read(query: string, limit?: number, space?: string): Promise<Memory[]>;
   create(entry: Entry, source: string): Promise<Memory>;
   replace(key: Key, entry: Entry, source: string): Promise<Memory>;

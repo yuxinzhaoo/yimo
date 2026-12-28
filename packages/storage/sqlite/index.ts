@@ -1,3 +1,4 @@
+import { migrate, agent, reviews, decide, transaction, exclude } from "./agent";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -9,6 +10,10 @@ function row(value?: Record<string, unknown>) {
   if (!value) throw Error("记录已变更或不可访问，请刷新后重试");
   return {
     ...value,
+    type: value.type ?? undefined,
+    memory_key: value.memory_key ?? undefined,
+    tags: JSON.parse(String(value.tags ?? "[]")),
+    sensitive: !!value.sensitive,
     updated_at: new Date(Number(value.updated)).toISOString(),
   } as Memory;
 }
@@ -21,6 +26,12 @@ const change = z.discriminatedUnion("action", [
     space: role,
   }),
   z.object({ action: z.literal("change"), id: z.number().int(), space: role }),
+  z.object({
+    action: z.literal("consent"),
+    id: z.number().int(),
+    allow: z.boolean(),
+    reset: z.boolean().optional(),
+  }),
   z.object({ action: z.literal("remove"), id: z.number().int() }),
 ]);
 
@@ -47,6 +58,7 @@ export function sqlite(path: string, connection?: string) {
       db.exec(
         "ALTER TABLE memories ADD COLUMN space TEXT CHECK(space IN ('personal','work'))",
       );
+    migrate(db);
     db.exec("COMMIT");
   } catch (error) {
     db.close();
@@ -58,23 +70,44 @@ export function sqlite(path: string, connection?: string) {
     : "space=(SELECT space FROM connections WHERE token=?)";
   const args = owner ? [] : [connection!];
   const store: Store = {
-    async read(query, limit = -1) {
+    async byId(id) {
+      return row(
+        db
+          .prepare("select * from memories where id=? and " + scope)
+          .get(id, ...args),
+      );
+    },
+    async read(query, limit = -1, space) {
       return db
         .prepare(
-          `SELECT * FROM memories WHERE ${scope} AND
+          `SELECT * FROM memories WHERE ${scope} AND (? is null or space=?) AND
         instr(lower(title||' '||content||' '||category), lower(?))
         ORDER BY updated DESC,id DESC LIMIT ?`,
         )
-        .all(...args, query, limit)
+        .all(...args, space ?? null, space ?? null, query, limit)
         .map(row);
     },
-    async create({ title, content, category, space }, source) {
-      const target = owner ? "?" : "space FROM connections WHERE token=?";
+    async create(
+      {
+        title,
+        content,
+        category,
+        space,
+        memory_key,
+        type,
+        tags,
+        core_override,
+        sensitive,
+      },
+      source,
+    ) {
+      if (!owner) throw Error();
+
       return row(
         db
           .prepare(
-            `INSERT INTO memories(title,content,category,source,updated,version,space)
-        SELECT ?,?,?,?,?,1,${target} RETURNING *`,
+            `INSERT INTO memories(title,content,category,source,updated,version,memory_key,type,tags,core_override,sensitive,space)
+        VALUES (?,?,?,?,?,1,?,?,?,?,?,?) RETURNING *`,
           )
           .get(
             title,
@@ -82,27 +115,36 @@ export function sqlite(path: string, connection?: string) {
             category,
             source,
             Date.now(),
-            owner ? (space ?? null) : connection!,
+            memory_key ?? null,
+            type ?? null,
+            JSON.stringify(tags ?? []),
+            core_override ?? "auto",
+            Number(sensitive ?? false),
+            space ?? null,
           ),
       );
     },
     async replace(
       { id, version },
-      { title, content, category, space },
+      { title, content, category, space, type, tags, core_override },
       source,
     ) {
+      if (!owner) throw Error();
       const move = owner && space !== undefined;
       return row(
         db
           .prepare(
             `UPDATE memories SET title=?,content=?,category=?,
-        source=?,updated=?,version=version+1${move ? ",space=?" : ""}
+        type=coalesce(?,type),tags=coalesce(?,tags),core_override=coalesce(?,core_override),source=?,updated=?,version=version+1${move ? ",space=?" : ""}
         WHERE id=? AND version=? AND ${scope} RETURNING *`,
           )
           .get(
             title,
             content,
             category,
+            type ?? null,
+            tags ? JSON.stringify(tags) : null,
+            core_override ?? null,
             source,
             Date.now(),
             ...(move ? [space!] : []),
@@ -113,22 +155,42 @@ export function sqlite(path: string, connection?: string) {
       );
     },
     async remove({ id, version }) {
-      row(
-        db
-          .prepare(
-            `DELETE FROM memories WHERE id=? AND version=? AND ${scope} RETURNING *`,
-          )
-          .get(id, version, ...args),
-      );
-      return true;
+      return transaction(db, () => {
+        const deleted = row(
+          db
+            .prepare(
+              "delete from memories where id=? and version=? and " +
+                (owner ? "" : "source='MCP' and ") +
+                scope +
+                " returning *",
+            )
+            .get(id, version, ...args),
+        );
+        exclude(db, deleted.content);
+        return true;
+      });
     },
   };
   return {
     ...store,
+    agent: agent(db, connection),
+    reviews() {
+      if (!owner) throw Error();
+      return reviews(db);
+    },
+    decide(input: unknown) {
+      if (!owner) throw Error();
+      return decide(db, input);
+    },
     close: () => db.close(),
     clearAll() {
       if (!owner) throw Error("Owner access required");
-      return db.prepare("DELETE FROM memories").run().changes;
+      return transaction(db, () => {
+        for (const r of db.prepare("select content from memories").all())
+          exclude(db, String(r.content));
+        db.exec("delete from drafts");
+        return db.prepare("DELETE FROM memories").run().changes;
+      });
     },
     connections(input?: unknown) {
       if (!owner) throw Error();
@@ -140,20 +202,32 @@ export function sqlite(path: string, connection?: string) {
           db.prepare(
             "INSERT INTO connections(token,name,space) VALUES(?,?,?)",
           ).run(token, op.name, op.space);
+        } else if (op.action === "consent") {
+          db.prepare(
+            "update connections set allow_import=?,completed=case when ? then 0 else completed end where id=?",
+          ).run(Number(op.allow), Number(op.reset ?? false), op.id);
         } else if (op.action === "remove") {
           db.prepare("DELETE FROM connections WHERE id=?").run(op.id);
         } else {
-          db.prepare("UPDATE connections SET space=? WHERE id=?").run(
-            op.space,
-            op.id,
-          );
+          db.prepare(
+            "UPDATE connections SET space=?,completed=0,allow_import=0 WHERE id=?",
+          ).run(op.space, op.id);
         }
       }
       return {
         token,
         items: db
-          .prepare("SELECT id,name,space FROM connections ORDER BY id")
-          .all(),
+          .prepare(
+            "SELECT id,name,space,allow_import,completed FROM connections ORDER BY id",
+          )
+          .all()
+          .map((r) => ({
+            id: r.id,
+            name: r.name,
+            space: r.space,
+            allowImport: !!r.allow_import,
+            completed: r.completed ? [r.space] : [],
+          })),
       };
     },
   };
