@@ -663,7 +663,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                     }
                   />
                   <span>
-                    <strong>{spaces[space]}记忆</strong>
+                    <strong>{spaces[space]}权限</strong>
                     <small>
                       {space === "personal"
                         ? "生活、兴趣、个人偏好"
@@ -856,7 +856,6 @@ function Library({ user }: { user: User | null }) {
   const [rows, set] = useState<Memory[]>([]),
     [tab, go] = useState(0),
     [edit, open] = useState<Partial<Memory> | null>(null),
-    [space, selectSpace] = useState<Space>("personal"),
     [error, warn] = useState("");
   useEffect(() => {
     if (!db && !local) return;
@@ -881,7 +880,7 @@ function Library({ user }: { user: User | null }) {
             .order("created_at");
           if (live && started === revision.current) {
             if (drafts.error)
-              warn("待确认画像暂时无法加载，已保存的简历仍可查看。");
+              warn("待确认画像暂时无法加载，已保存的记忆仍可查看。");
             else setReviews(drafts.data);
           }
           const result = await db
@@ -943,10 +942,9 @@ function Library({ user }: { user: User | null }) {
     set((old) => [...(form ? [item] : []), ...old.filter((x) => x.id !== id)]);
     open(null);
     revision.current++;
-    if (item.space) selectSpace(item.space);
     warn("");
   }
-  const scoped = rows.filter((r) => r.space === space);
+  const scoped = rows.filter((r) => r.space === "personal" || r.space === "work");
   const privateRows = rows.filter((r) => !r.space);
   return (
     <>
@@ -1137,18 +1135,8 @@ function Library({ user }: { user: User | null }) {
               />
             )}
             <article className="resume-sheet">
-              <div className="resume-switch" role="group" aria-label="切换简历">
-                {(["personal", "work"] as const).map((key) => (
-                  <button
-                    key={key}
-                    aria-pressed={space === key}
-                    onClick={() => selectSpace(key)}
-                  >
-                    {spaces[key]}记忆
-                  </button>
-                ))}
-              </div>
-              <Profile rows={scoped} space={space} open={open} />
+              <h2>我的记忆</h2>
+              <Profile rows={scoped} open={open} />
             </article>
             {suggestions.map((proposal) => {
               const original = scoped.find(
@@ -1161,7 +1149,7 @@ function Library({ user }: { user: User | null }) {
                 <section key={original.id}>
                   <h3>
                     助手建议修改 · {original.space && spaces[original.space]}
-                    简历
+                    权限
                   </h3>
                   <strong>
                     原文 · {original.category} / {original.title}
@@ -1212,17 +1200,17 @@ function Library({ user }: { user: User | null }) {
             >
               <h2>{edit.id ? "编辑" : "新建"}记忆</h2>
               <label>
-                所属空间
+                助手访问权限
                 <select
                   name="space"
-                  defaultValue={edit.id ? edit.space || "" : space}
+                  defaultValue={edit.space || ""}
                 >
                   {!edit.space && <option value="">待分配 · 仅自己</option>}
                   <option value="personal">
-                    个人 · 已授权个人空间的助手可访问
+                    仅限获个人权限的助手
                   </option>
                   <option value="work">
-                    工作 · 已授权工作空间的助手可访问
+                    仅限获工作权限的助手
                   </option>
                 </select>
               </label>
@@ -1242,12 +1230,12 @@ function Library({ user }: { user: User | null }) {
                   required
                   maxLength={32}
                   list="resume-sections"
-                  defaultValue={sectionFor(edit.space || space, edit)}
+                  defaultValue={sectionFor(edit)}
                 />
               </label>
               <label>
                 <datalist id="resume-sections">
-                  {sections[edit.space || space].map((name) => (
+                  {sections.map((name) => (
                     <option key={name} value={name} />
                   ))}
                 </datalist>
@@ -1320,24 +1308,22 @@ function Library({ user }: { user: User | null }) {
 
 function Profile({
   rows,
-  space,
   open,
 }: {
   rows: Memory[];
-  space: Space;
   open: (row: Memory) => void;
 }) {
-  if (!rows.length) return <p>还没有{spaces[space]}记忆</p>;
+  if (!rows.length) return <p>还没有记忆</p>;
   const groups = new Map<string, Memory[]>();
   for (const row of rows) {
-    const heading = sectionFor(space, row);
+    const heading = sectionFor(row);
     const entries = groups.get(heading) ?? [];
     entries.push(row);
     groups.set(heading, entries);
   }
   return (
     <dl className="resume-body">
-      {sections[space].map((heading) => {
+      {sections.map((heading) => {
         const entries = groups.get(heading);
         if (!entries) return null;
         return (
@@ -1441,7 +1427,7 @@ function FactQueue({
                   : item.operation === "update"
                     ? "状态变化 · "
                     : "待核对 · ")}
-              {spaces[item.space]}记忆 · {item.title} · 助手{" "}
+              {item.title} · {spaces[item.space]}权限 · 助手{" "}
               {item.client_id.slice(0, 8)}
             </small>
             {!!item.portable && !item.original && (
@@ -1458,7 +1444,7 @@ function FactQueue({
                     )
                   }
                 />
-                改存个人记忆，供个人助手使用。请先核对正文和以下信息。
+                改为仅允许获个人权限的助手访问。请先核对正文和以下信息。
                 <br />
                 {[item.category, item.memory_key, ...item.tags]
                   .filter(Boolean)
@@ -1489,7 +1475,7 @@ function FactQueue({
                 : original
                   ? "采用新说法"
                   : personal.includes(item.id)
-                    ? "保留到个人记忆"
+                    ? "保留并改为个人权限"
                     : "保留"}
             </button>
             <button

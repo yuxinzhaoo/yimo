@@ -5,7 +5,7 @@
 ## Try it on the web
 
 1. [Sign in](https://yimo.dev/) with Google, GitHub, or an email link.
-2. Open **记忆库** and choose Personal or Work. Review initial suggestions individually.
+2. Open **记忆库** to view one profile across both access scopes. Review initial suggestions individually.
 3. In a connected assistant, say “Use Yimo to remember my meeting notes format. List actions first with owners and due dates.” Approve the suggestion on the web if prompted.
 
 ## Connect an assistant

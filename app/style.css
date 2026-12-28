@@ -396,18 +396,8 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
   border: 1px solid #e7e5f2;
   border-radius: 20px;
 }
-.resume-switch { display: flex; gap: 30px; border-bottom: 1px solid #e7e5f2; }
-.resume-switch button {
-  padding: 0 0 14px;
-  color: #74718b;
-  font-size: 19px;
-  font-weight: 600;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 3px solid transparent;
-  background: transparent;
-}
-.resume-switch [aria-pressed=true] { color: #5140bd; border-color: currentColor; }
+.resume-sheet > h2 { margin: 0; padding-bottom: 16px; font-size: 20px; border-bottom: 1px solid #e7e5f2; }
+
 .resume-body { margin: 12px 0 0; }
 .resume-body div { display: grid; grid-template-columns: 24% 1fr; padding: 24px 0; }
 .resume-body div + div { border-top: 1px solid #f0eef6; }

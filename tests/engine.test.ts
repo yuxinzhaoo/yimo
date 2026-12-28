@@ -188,13 +188,12 @@ import { sectionFor, sections } from "../packages/memory-core/sections";
 import { sharedRules } from "../packages/mcp-server/capture";
 
 test("resume headings match MCP guidance and cover legacy categories", () => {
-  for (const space of ["work", "personal"] as const) {
-    assert.ok(sharedRules.includes(sections[space].join("、")));
-    for (const category of sections[space])
-      assert.equal(sectionFor(space, {category}), category);
-  }
-  assert.equal(sectionFor("personal", { category: "兴趣爱好" }), "你的偏好");
-  assert.equal(sectionFor("work", { category: "项目经历" }), "重要经历与决策");
-  assert.equal(sectionFor("work", { category: "项目经历", type: "working" }), "当前项目");
-  assert.equal(sectionFor("personal", { category: "其他", type: "procedural" }), "你的习惯");
+  assert.ok(sharedRules.includes(sections.join("、")));
+  for (const category of sections) assert.equal(sectionFor({ category }), category);
+  for (const [index, category] of [
+    "职业背景", "工作偏好", "工作方法", "当前项目", "重要经历与决策",
+  ].entries()) assert.equal(sectionFor({ category }), sections[index]);
+  assert.equal(sectionFor({ category: "兴趣爱好" }), "你的偏好");
+  assert.equal(sectionFor({ category: "项目经历" }), "重要经历");
+  assert.equal(sectionFor({ category: "项目经历", type: "working" }), "正在做的事");
 });
