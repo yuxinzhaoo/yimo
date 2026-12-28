@@ -52,9 +52,9 @@ export function classify(r: {
   kind?: string;
 }) {
   if (r.type) return factType.parse(r.type);
-  if (r.kind === "status" || /目标|进度|正在/.test(r.category || ""))
+  if (r.kind === "status" || /目标|进度|正在|当前项目/.test(r.category || ""))
     return "working";
-  if (/习惯|方式|流程|做法/.test(r.category || "")) return "procedural";
+  if (/习惯|方法|方式|流程|做法/.test(r.category || "")) return "procedural";
   if (/经历|决定|决策/.test(r.category || "")) return "episodic";
   return "profile";
 }

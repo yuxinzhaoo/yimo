@@ -1,4 +1,5 @@
 "use client";
+import { sections, sectionFor } from "../../packages/memory-core/sections";
 import { classify } from "../../packages/memory-core/engine";
 import {
   initialRules,
@@ -38,10 +39,6 @@ type Memory = {
   source: string;
   updated_at: string;
 };
-const sections = {
-  personal: ["个人简介", "生活经历", "兴趣爱好", "个人偏好", "近期目标"],
-  work: ["职业概况", "工作经历", "专业技能", "项目经历", "工作偏好"],
-};
 const tabs = ["记忆库", "连接助手", "设置"];
 type Space = "personal" | "work";
 type Access = Space | "both";
@@ -55,7 +52,7 @@ type Connection = {
 const accessOptions: Access[] = local
   ? ["personal", "work"]
   : ["personal", "work", "both"];
-const initMessage = `${initialRules}\n${sharedRules} 个人栏目：${sections.personal.join("、")}。工作栏目：${sections.work.join("、")}。`;
+const initMessage = `${initialRules}\n${sharedRules}`;
 const spaces = { personal: "个人", work: "工作", both: "个人和工作" };
 
 function Roles({
@@ -1244,10 +1241,16 @@ function Library({ user }: { user: User | null }) {
                   name="category"
                   required
                   maxLength={32}
-                  defaultValue={edit.category || "其他"}
+                  list="resume-sections"
+                  defaultValue={sectionFor(edit.space || space, edit)}
                 />
               </label>
               <label>
+                <datalist id="resume-sections">
+                  {sections[edit.space || space].map((name) => (
+                    <option key={name} value={name} />
+                  ))}
+                </datalist>
                 记忆类型
                 <select name="type" defaultValue={classify(edit)}>
                   {Object.entries(types).map(([key, label]) => (
@@ -1324,19 +1327,23 @@ function Profile({
   space: Space;
   open: (row: Memory) => void;
 }) {
-  const headings = new Set([
-    ...sections[space],
-    ...rows.map((row) => row.category),
-  ]);
+  if (!rows.length) return <p>还没有{spaces[space]}记忆</p>;
+  const groups = new Map<string, Memory[]>();
+  for (const row of rows) {
+    const heading = sectionFor(space, row);
+    const entries = groups.get(heading) ?? [];
+    entries.push(row);
+    groups.set(heading, entries);
+  }
   return (
     <dl className="resume-body">
-      {[...headings].map((heading) => {
-        const entries = rows.filter((row) => row.category === heading);
+      {sections[space].map((heading) => {
+        const entries = groups.get(heading);
+        if (!entries) return null;
         return (
           <div key={heading}>
             <dt>{heading}</dt>
             <dd>
-              {!entries.length && <span aria-label="暂无内容">—</span>}
               {entries.map((row) => (
                 <button key={row.id} onClick={() => open(row)}>
                   {row.title !== heading && <strong>{row.title} · </strong>}
