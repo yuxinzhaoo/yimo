@@ -207,7 +207,7 @@ function Connections({ user }: { user: User | null }) {
                     {
                       label: String(form.get("label")).trim(),
                       days: Number(form.get("days")),
-                      imports: form.has("imports"),
+                      imports: true,
                     },
                   );
                   if (error || !data?.token) throw Error();
@@ -235,10 +235,7 @@ function Connections({ user }: { user: User | null }) {
                   ))}
                 </select>
               </label>
-              <label className="key-import">
-                <input type="checkbox" name="imports" />
-                允许首次整理和批量迁移，逐条确认后生效
-              </label>
+              <p>助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到 Yimo。</p>
               <p>
                 持有密钥的人可以读写全部共享记忆，并删除助手写入且未经你编辑的记忆。仅自己可见的记录不共享。
               </p>

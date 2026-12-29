@@ -508,6 +508,4 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .key-panel summary { font-weight: 650; }
 .key-panel[open] { padding-bottom: 16px; }
 .key-panel pre { overflow-wrap: anywhere; user-select: all; }
-.key-import { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; }
-.key-import input { width: auto; margin: 0; }
 .key-panel [role=status]:empty { display: none; }
