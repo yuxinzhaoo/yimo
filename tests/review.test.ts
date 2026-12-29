@@ -22,6 +22,8 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
  insert into agent_connections(client_id,space,allow_import) values('Muse','both',true); ${agent}`);
     const query = async (sql: string, args: unknown[] = []) =>
       (await db.query<{ v: unknown }>(sql, args)).rows[0]?.v;
+    assert.equal(await query("select public.is_sensitive_fact('【demo】健康管理软件支持收入分类') v"), false);
+    assert.equal(await query("select public.is_sensitive_fact('【demo】收入分类，用户月收入5000元') v"), true);
     const batch = (space: string, entries: unknown[]) =>
       query("select import_memories($1,$2) v", [
         space,

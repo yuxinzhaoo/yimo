@@ -340,7 +340,7 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
 
 .agent-options {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 10px;
 }
 .agent-options button { margin: 0; padding: 14px 6px; }
@@ -491,3 +491,4 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .key-panel[open] { padding-bottom: 16px; }
 .key-panel pre { overflow-wrap: anywhere; user-select: all; }
 .key-panel [role=status]:empty { display: none; }
+.project-memory { margin: 16px 6%; overflow-wrap: anywhere; }

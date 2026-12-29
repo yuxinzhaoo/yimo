@@ -210,6 +210,15 @@ test("two independent MCP clients reuse one fact, review a merge and respect rev
     assert.deepEqual(await muse("recall", { query: "内容19" }), []);
     owner.connections({ action: "consent", id: 1, allow: false });
     await assert.rejects(migrate(batch));
+    owner.connections({ action: "consent", id: 3, allow: true });
+    const constraints = ["alpha", "beta"].map(slug => ({
+      title: "项目约束", memory_key: "project." + slug + ".constraints", content: "禁止联网",
+    }));
+    const submitProjects = (memories: unknown[]) =>
+      work("import_memories", { mode: "migration", memories });
+    assert.equal((await submitProjects([...constraints, constraints[0]])).status, "not_submitted");
+    assert.equal((await submitProjects(constraints)).queued, 2);
+    assert.equal((await submitProjects(constraints)).duplicates, 2);
     owner.connections({ action: "remove", id: 2 });
     assert.deepEqual((await today("get_context")).facts, []);
     await assert.rejects(today("get_memory", { id: first.id }));
@@ -241,4 +250,24 @@ test("resume headings match MCP guidance and cover legacy categories", () => {
     sectionFor({ category: "项目经历", type: "working" }),
     "正在做的事",
   );
+});
+
+import { repeatedConstraints } from "../packages/memory-core/projects";
+import { sensitiveText } from "../packages/memory-core/engine";
+
+test("project constraints stay scoped and only suggest repeated preferences", () => {
+  const rows: Memory[] = ["alpha", "beta"].map((slug, id) => ({
+    id, title: slug, space: "work", source: "MCP", version: 1,
+    updated_at: "2026-12-26", category: "正在做的事",
+    content: "【" + slug + "】禁止联网；仅限" + slug,
+    memory_key: "project." + slug + ".constraints",
+  }));
+  assert.deepEqual(repeatedConstraints([rows[0], rows[0]]), []);
+  assert.deepEqual(repeatedConstraints(rows).map(([rule]) => rule), ["禁止联网"]);
+  assert.deepEqual(repeatedConstraints([...rows, { content: "禁止联网" }]), []);
+  assert.equal(context(rows).facts.length, 0);
+  assert.equal(ranked(rows, {query:"禁止联网"}).length, 0);
+  assert.equal(ranked(rows, {query:"alpha"}).length, 1);
+  assert.equal(sensitiveText("【demo】健康管理软件支持收入分类"), false);
+  assert.equal(sensitiveText("【demo】收入分类，用户月收入5000元"), true);
 });

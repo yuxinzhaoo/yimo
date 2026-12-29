@@ -1,3 +1,4 @@
+import { projectOf, projectBody, themes } from "../memory-core/projects";
 import {
   initialRules,
   migrationRules,
@@ -68,6 +69,17 @@ function prepare<T extends z.infer<typeof fact>>(item: T) {
   const text = textOf(item);
   if (credential(text) || (item.kind === "status" && !item.as_of))
     throw Error("Unsafe or undated");
+  const project = projectOf(item.memory_key);
+  if (project) {
+    const { slug, theme } = project;
+    const body = projectBody(slug, item.content);
+    if (!body || (theme === "status" && !item.as_of)) throw Error("Missing project data");
+    // Content hashes are shared across projects in both storage adapters.
+    item = { ...item, title: slug + " · " + themes[theme],
+      content: fields.content.parse("【" + slug + "】" + body),
+      category: "正在做的事", portable: false,
+      ...(theme === "status" ? { kind: "status" as const } : {}) };
+  }
   return { ...item, sensitive: item.sensitive || sensitiveText(text) };
 }
 export function createServer(
@@ -159,6 +171,7 @@ export function createServer(
           ("version" in input && input.version != null)
         )
           throw Error("Use update_memory");
+        if (projectOf(input.memory_key) && input.space === "personal") throw Error("Project scope");
         return operations.capture(prepare(input));
       }),
   );
@@ -206,6 +219,9 @@ export function createServer(
     },
     (input) =>
       result(async () => {
+        const topics = input.memories.map(m => m.memory_key).filter(k => projectOf(k));
+        if (new Set(topics).size !== topics.length)
+          return { status: "not_submitted", reason: "请合并同一项目同一主题后重新提交。" };
         if (input.mode === "migration") {
           if (input.space) throw Error("Scope is automatic");
           return operations.migrateBatch(

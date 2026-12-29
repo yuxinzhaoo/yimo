@@ -1,3 +1,4 @@
+import { projectOf } from "./projects";
 import { z } from "zod";
 import type { Memory } from "./index";
 
@@ -64,7 +65,7 @@ export const credential = (s: string) =>
   );
 export const sensitiveText = (s: string) =>
   /健康|确诊|生病|疾病|就医|治疗|用药|过敏|抑郁|焦虑|血压|糖尿病|怀孕|手术|财务|工资|收入|年薪|薪水|存款|资产|投资|负债|贷款|股票|感情|伴侣|婚姻|恋爱|结婚|离婚|丈夫|妻子|男友|女友|政治|党派|政党|投票|health|medical|therapy|diagnos|salary|income|debt|financ|relationship|partner|politic/i.test(
-    s,
+    /【[^】]+】|project\.[^. ]+\./.test(s) ? s.replace(/健康管理(软件|应用|系统|平台)|收入(分类|筛选|图表|统计功能)|支出红\/收入绿|记录个人收入与支出/g, "") : s,
   );
 export const textOf = (m: {
   title: string;
@@ -112,6 +113,9 @@ export function ranked(
         )
       )
         return [];
+      const project = projectOf(row.memory_key);
+      if (project?.theme === "constraints" && (core || q !== project.slug && !q.startsWith("project." + project.slug + ".") &&
+          !filter.tags?.some(tag => fold(tag) === project.slug))) return [];
       const marked = row.sensitive || sensitiveText(textOf(row));
       if (core && (marked || row.core_override === "excluded")) return [];
       if (marked && !q) return [];
