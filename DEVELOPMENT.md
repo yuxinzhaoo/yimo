@@ -93,3 +93,7 @@ npm run dev
 - 仅登录的本人可创建密钥，数据库保存 SHA-256 摘要。独立连接删除后关联摘要级联删除。每次请求及每次操作均检查有效期和连接。
 - assistant_key_call 仅供 anon 以密钥调用，固定允许的操作。通过验证后显式传入连接所属账号和助手 ID。OAuth 从原始 JWT 读取身份。两个入口共用禁止客户端直接执行的内部函数，均不修改数据库 JWT 参数。读取和删除显式限定账号、授权范围、来源和版本。不要记录 Authorization、RPC 参数或创建响应。
 - 用 npm test 验证 PGlite 隔离与撤权。在 Supabase 测试库创建一把短期密钥，验证 get_onboarding、读取和撤销后返回 401，同时确认原 OAuth 仍可用。不要将真实密钥放入测试代码。
+
+## MCP 跨域访问
+
+仅 /mcp 和 /.well-known/oauth-protected-resource/mcp 使用 apps/cloud/cors.ts。允许站点自身和 app://today，缺少 Origin 的客户端照常鉴权。拒绝字符串 null 和未列出的来源。/mcp 支持 GET 探测、POST 和 OPTIONS，授权后的独立 GET 流仍返回 405。发现接口仅允许 GET 和 OPTIONS。跨域不携带 Cookie，认证仍需 Bearer。排查时查看 Vercel 的 Yimo connection 日志，区分 origin_denied、preflight_denied、auth_required 和 auth_failed。不要在日志中添加请求头、密钥或正文。

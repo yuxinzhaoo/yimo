@@ -1,11 +1,10 @@
+import { withCors } from "../../apps/cloud/cors";
 import { keyClient } from "../../apps/cloud/key-client";
 import { createClient } from "@supabase/supabase-js";
 import { local, url, key, site } from "../../apps/cloud/config";
 import { handle } from "../../apps/cloud/http";
 async function dispatch(req: Request) {
   if (local) return new Response(null, { status: 404 });
-  const origin = req.headers.get("origin");
-  if (origin && origin !== site) return new Response(null, { status: 403 });
   const token = /^Bearer ([^ ]+)$/i.exec(
     req.headers.get("authorization") || "",
   )?.[1];
@@ -63,5 +62,6 @@ async function dispatch(req: Request) {
   return handle(req, db);
 }
 
-export const GET = dispatch;
-export const POST = dispatch;
+export const GET = withCors("mcp", dispatch);
+export const POST = GET;
+export const OPTIONS = GET;
