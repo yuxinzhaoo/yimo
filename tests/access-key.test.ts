@@ -25,7 +25,7 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
       /request[.]jwt|set_config/i,
     );
     for (const role of ["anon", "authenticated"]) {
-      const helpers = await db.query(
+      const helpers = await db.query<{ allowed: boolean }>(
         `select has_function_privilege($1, oid, 'EXECUTE') as allowed
         from pg_proc where pronamespace='public'::regnamespace
         and proname in ('submit_verified','verified_capture_fact','verified_import_memories','verified_migrate_memories')`,
