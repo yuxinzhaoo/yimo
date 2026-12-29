@@ -323,24 +323,6 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
 }
 .consent h2 { margin: 16px 0 2px; line-height: 1.4; }
 .consent small { display: block; color: var(--muted); font-size: 13px; }
-.consent label {
-  display: flex;
-  align-items: baseline;
-  gap: 9px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 14px 12px;
-  cursor: pointer;
-}
-.consent input[type="checkbox"] { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--teal); }
-.consent label > span { background: transparent; padding: 0; color: inherit; font-size: 15px; letter-spacing: normal; }
-.consent label small { margin-top: 5px; font-weight: 400; }
-.consent label:hover { border-color: #7fb6a8; }
-.consent label:has(:checked) {
-  background: var(--mint);
-  border-color: var(--teal);
-  color: var(--teal);
-}
 .consent p, .consent details { font-size: 14px; margin: 12px 0; }
 .consent-actions {
   display: flex;

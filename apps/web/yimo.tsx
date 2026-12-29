@@ -91,14 +91,24 @@ function Roles({
   );
 }
 
-async function assign(userId: string, id: string, allowImport: boolean) {
-  const { error } = await db!.from("agent_connections").upsert({
-    user_id: userId,
-    client_id: id,
-    allow_import: allowImport,
-    space: "both",
-  });
+async function assign(userId: string, id: string) {
+  const connections = () => db!.from("agent_connections");
+  // Only new connections opt in by default. Preserve previous opt-outs and quotas.
+  const { data, error } = await connections()
+    .upsert(
+      { user_id: userId, client_id: id, allow_import: true, space: "both" },
+      { ignoreDuplicates: true },
+    )
+    .select("client_id");
   if (error) throw error;
+  if (data.length) return;
+  const updated = await connections()
+    .update({ space: "both" })
+    .eq("user_id", userId)
+    .eq("client_id", id)
+    .select("client_id")
+    .single();
+  if (updated.error) throw updated.error;
 }
 
 function Connections({ user }: { user: User | null }) {
@@ -593,7 +603,7 @@ function CloudGuide() {
             {guide.next && <li>{guide.next}</li>}
             <li>在 Yimo 授权页核对账号，点击「允许访问」。</li>
             <li>
-              如果开启了首次整理，回到 Yimo 的「记忆库」逐条确认候选记忆。
+              助手整理完成后，回到 Yimo 的「记忆库」逐条确认候选记忆。
             </li>
           </ol>
           <p>
@@ -667,7 +677,6 @@ export default function Yimo({ home = false }: { home?: boolean }) {
       setPending("");
     }
   }
-  const [allowImport, setImport] = useState(true);
   const [authorizing, setAuthorizing] = useState(false);
   const [user, setUser] = useState<User | null>(null),
     [ready, start] = useState(false),
@@ -779,25 +788,13 @@ export default function Yimo({ home = false }: { home?: boolean }) {
               允许 {details.client.name}{" "}
               读取和更新你的全部共享记忆，包括生活和工作内容。仅自己可见的记录不会共享。
             </p>
-            <label>
-              <input
-                type="checkbox"
-                disabled={authorizing}
-                checked={allowImport}
-                onChange={(event) => setImport(event.target.checked)}
-              />
-              <span>
-                允许首次整理和你主动发起的记忆迁移
-                <small>
-                  首次最多 8
-                  条，主动迁移可分批。逐条确认后才可召回。健康、财务、感情和政治立场会标红待确认。
-                </small>
-              </span>
-            </label>
+            <p>
+              助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到 Yimo。
+            </p>
             <p>
               助手可以删除由助手写入、未经你编辑的记忆。
               {details.scope === "email" && "它还会获得你的邮箱地址。"}
-              你可以随时在「连接助手」中撤销授权。
+              你可以随时在「连接助手」中关闭导入或撤销授权。
             </p>
             <small>本次授权也适用于同一应用的已有连接。</small>
             <details>
@@ -825,7 +822,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                         });
                         if (error || !data) throw error;
                         if (i)
-                          await assign(user.id, details.client.id, allowImport);
+                          await assign(user.id, details.client.id);
                         location.assign(data.redirect_url);
                       } catch {
                         notify("连接未完成，请在「连接助手」检查授权后重试。");

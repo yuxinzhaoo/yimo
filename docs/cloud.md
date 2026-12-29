@@ -20,7 +20,7 @@ https://yimo.dev/mcp
 
 Leave bearer tokens and custom headers blank. Save the connection, select **Sign in** if prompted, and authorize with the same Yimo account you used on the web. Repeat for each assistant.
 
-Click **允许访问** to grant access to all shared memories. Initial review is enabled by default and can be unchecked. Existing grants retain their original scope until you revoke and reauthorize. Unassigned records are visible only in the web library.
+Click **允许访问** to grant access to all shared memories. New connections allow imports by default. Disable imports under **连接助手**. Reauthorizing an existing connection preserves its import preference. Existing grants retain their original scope until you revoke and reauthorize. Unassigned records are visible only in the web library.
 
 ## Verify shared memory
 
