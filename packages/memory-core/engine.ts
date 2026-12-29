@@ -59,7 +59,7 @@ export function classify(r: {
   return "profile";
 }
 export const credential = (s: string) =>
-  /密码|验证码|密钥|私钥|凭证|令牌|助记词|口令|银行卡号|信用卡号|安全码|动态码|授权码|passwd|passphrase|pin[ :=]+[0-9]|access[ _-]?key|otpauth:\/\/|:\/\/[^ /:]+:[^ /]+@|recovery code|password|passcode|bearer\s|token|secret|api[ _-]?key|private key|sk-[\w-]{12,}|gh[pousr]_\w{12,}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\./i.test(
+  /yimo_sk_|密码|验证码|密钥|私钥|凭证|令牌|助记词|口令|银行卡号|信用卡号|安全码|动态码|授权码|passwd|passphrase|pin[ :=]+[0-9]|access[ _-]?key|otpauth:\/\/|:\/\/[^ /:]+:[^ /]+@|recovery code|password|passcode|bearer\s|token|secret|api[ _-]?key|private key|sk-[\w-]{12,}|gh[pousr]_\w{12,}|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\./i.test(
     s,
   );
 export const sensitiveText = (s: string) =>

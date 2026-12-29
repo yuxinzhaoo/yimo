@@ -78,3 +78,9 @@ Each authorized assistant has scoped access to **shared memories**. Only authori
 ## Migrate existing memories
 
 Under **连接助手**, expand **导入记忆** for a connected assistant, enable imports and send it the copied migration message. Onboarding and migration share the import switch. Migration accepts successive batches of up to 20 facts without using the eight onboarding slots. The assistant can only use sources it can access. Refresh the connection list to see the latest batch totals and review each proposal in **记忆库**.
+
+## Independent access keys
+
+If a browser callback fails, use a client that supports a Bearer token or custom HTTP headers. Under **连接助手**, expand **无法完成浏览器授权？使用独立访问密钥** and create one key per assistant. Choose 7, 30 (default), or 90 days. Imports are off by default.
+
+Use `https://yimo.dev/mcp`. Paste only the key in a Bearer token field, or use `Authorization: Bearer <key>`. Never put it in chat, shared files or URLs. A key grants access to all shared memories, including deletion of unedited assistant entries. It is displayed once. Revoke lost keys under **已连接的助手**. OAuth connections are independent.

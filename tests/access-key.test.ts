@@ -1,0 +1,139 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { keyClient } from "../apps/cloud/key-client";
+import { handle } from "../apps/cloud/http";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+test("assistant keys enforce owner, expiry, scoped MCP access and revocation", async () => {
+  const db = new PGlite();
+  try {
+    const a = "00000000-0000-4000-8000-000000000001",
+      b = a.slice(0, -1) + "2";
+    await db.exec(`create role anon; create role authenticated; create schema auth;
+create table auth.users(id uuid primary key); insert into auth.users values ('${a}'),('${b}');
+grant usage on schema auth to authenticated,anon;
+create function auth.jwt() returns jsonb language sql as $$ select current_setting('request.jwt.claims')::jsonb $$;
+create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>'sub')::uuid $$;`);
+    for (const file of readdirSync("supabase/migrations")
+      .filter((x) => x.endsWith(".sql"))
+      .sort())
+      await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
+    const owner = (id: string) =>
+      db.exec(
+        `set role authenticated;set "request.jwt.claims"='{"sub":"${id}"}'`,
+      );
+    const anon = () => db.exec(`set role anon;set "request.jwt.claims"='{}'`);
+    const q = async (sql: string, args: unknown[] = []) =>
+      (await db.query<{ v: any }>(sql, args)).rows[0]?.v;
+    await owner(a);
+    await db.exec(
+      "insert into memories(title,content,space) values ('private','hidden',null),('shared','example','work')",
+    );
+    const create = () => q("select create_assistant_key('Dot',30,false) v");
+    const k = await create(),
+      other = await create();
+    assert.match(k.token, /^yimo_sk_[a-f0-9]{64}$/);
+    await assert.rejects(q("select digest v from assistant_keys"));
+    await owner(b);
+    await db.exec(
+      "insert into memories(title,content,space) values ('other','foreign','personal')",
+    );
+    assert.equal(await q("select count(client_id) v from assistant_keys"), 0);
+    await db.exec(
+      `set "request.jwt.claims"='{"sub":"${a}","client_id":"OAuth"}'`,
+    );
+    await assert.rejects(create());
+    await anon();
+    await assert.rejects(create());
+    const rpc = async (secret: string, action: string, payload = {}) =>
+      q("select assistant_key_call($1,$2,$3) v", [
+        secret,
+        action,
+        JSON.stringify(payload),
+      ]);
+    assert.equal(await rpc(k.token + "x", "check"), null);
+    assert.equal((await rpc(k.token, "status")).import_allowed, false);
+    await assert.rejects(
+      rpc(k.token, "migration", { entries: [{ title: "A", content: "test" }] }),
+    );
+    assert.equal((await rpc(k.token, "read")).length, 1);
+    const [manual] = await rpc(k.token, "read");
+    assert.equal(manual.title, "shared");
+    assert.equal(
+      await rpc(k.token, "remove", { id: manual.id, version: 1 }),
+      null,
+    );
+    assert.equal(
+      (
+        await rpc(k.token, "capture", {
+          title: "method",
+          content: "use short lists",
+        })
+      ).status,
+      "saved",
+    );
+    const client = {
+      rpc: async (name: string, p: any) => {
+        assert.equal(name, "assistant_key_call");
+        return { data: await rpc(p.secret, p.action, p.payload) };
+      },
+    } as unknown as SupabaseClient;
+    const access = keyClient(client, k.token);
+    const response = await handle(
+      new Request("https://yimo.dev/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "recall", arguments: { query: "lists" } },
+        }),
+      }),
+      client,
+      access,
+    );
+    const [row] = JSON.parse((await response.json()).result.content[0].text);
+    assert.equal(row.source, "MCP");
+    assert.equal(
+      (await rpc(k.token, "remove", { id: row.id, version: 1 })).id,
+      row.id,
+    );
+    await owner(a);
+    assert.equal(await q("select has_credential($1) v", [other.token]), true);
+    await db.query(
+      "update agent_connections set allow_import=true where client_id=$1",
+      [other.client_id],
+    );
+    await anon();
+    assert.equal(
+      (
+        await rpc(other.token, "migration", {
+          entries: [{ title: "daily", content: "early lunch" }],
+        })
+      ).queued,
+      1,
+    );
+    assert.equal((await rpc(other.token, "read")).length, 1);
+    await owner(a);
+    assert.equal(await q("select count(*) v from fact_reviews"), 1);
+    await db.query("delete from agent_connections where client_id=$1", [
+      k.client_id,
+    ]);
+    await anon();
+    assert.equal(await rpc(k.token, "read"), null);
+    assert.equal(await rpc(other.token, "check"), true);
+    await db.exec(
+      "reset role;update assistant_keys set expires_at=now()-interval '1 day'",
+    );
+    await anon();
+    assert.equal(await rpc(other.token, "check"), null);
+  } finally {
+    await db.close();
+  }
+});

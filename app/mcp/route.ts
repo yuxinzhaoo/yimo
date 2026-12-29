@@ -1,3 +1,4 @@
+import { keyClient } from "../../apps/cloud/key-client";
 import { createClient } from "@supabase/supabase-js";
 import { local, url, key, site } from "../../apps/cloud/config";
 import { handle } from "../../apps/cloud/http";
@@ -20,6 +21,21 @@ async function dispatch(req: Request) {
     });
   if (!token) return denied();
   if (!url || !key) return new Response(null, { status: 503 });
+  if (token.startsWith("yimo_sk_")) {
+    if (!/^yimo_sk_[0-9a-f]{64}$/.test(token)) return denied();
+    const client = createClient(url, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    const access = keyClient(client, token);
+    if (!(await access.valid().catch(() => false))) return denied();
+    if (req.method === "GET")
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    return handle(req, client, access);
+  }
   const db = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: "Bearer " + token } },

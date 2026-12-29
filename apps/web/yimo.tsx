@@ -39,6 +39,7 @@ const tabs = ["记忆库", "连接助手", "设置"];
 type Space = "personal" | "work";
 type Access = Space | "both";
 type Connection = {
+  expires?: string;
   id: string | number;
   name: string;
   space?: Access;
@@ -101,6 +102,7 @@ async function assign(userId: string, id: string, allowImport: boolean) {
 }
 
 function Connections({ user }: { user: User | null }) {
+  const [issued, setIssued] = useState<{ token: string; client_id: string }>();
   const [items, setItems] = useState<Connection[]>([]);
   const [busy, lock] = useState(true);
   const [message, status] = useState("");
@@ -115,15 +117,30 @@ function Connections({ user }: { user: User | null }) {
   async function load() {
     if (local) return localChange();
     const grants = await db!.auth.oauth.listGrants();
-    if (grants.error) throw grants.error;
+    const keys = await db!
+      .from("assistant_keys")
+      .select("client_id,label,expires_at");
     const roles = await db!.from("agent_connections").select("*");
     if (roles.error) throw roles.error;
+    const clients = [
+      ...(grants.data || []).map(({ client }) => ({
+        id: client.id,
+        name: client.name,
+        expires: undefined,
+      })),
+      ...(keys.data || []).map((row) => ({
+        id: row.client_id,
+        name: row.label,
+        expires: row.expires_at,
+      })),
+    ];
     setItems(
-      (grants.data || []).map(({ client }) => {
+      clients.map((client) => {
         const row = roles.data.find((r) => r.client_id === client.id);
         return {
           id: client.id,
           name: client.name,
+          expires: client.expires,
           space: row?.space,
           allowImport: row?.allow_import,
           migration: row?.last_migration,
@@ -131,6 +148,7 @@ function Connections({ user }: { user: User | null }) {
         };
       }),
     );
+    if (grants.error || keys.error) throw Error("Incomplete list");
   }
   async function run(task: () => Promise<void>, success = "") {
     lock(true);
@@ -149,6 +167,88 @@ function Connections({ user }: { user: User | null }) {
   }, []);
   return (
     <section>
+      {!local && (
+        <details
+          className="key-panel"
+          onToggle={(event) => {
+            if (!event.currentTarget.open) setIssued(undefined);
+          }}
+        >
+          <summary>无法完成浏览器授权？使用独立访问密钥</summary>
+          <p>
+            适用于支持 Bearer Token
+            或自定义请求头的助手。每个助手使用一把密钥，可随时单独撤销。
+          </p>
+          {issued ? (
+            <div>
+              <strong>密钥仅显示这一次</strong>
+              <p>
+                在助手的 MCP 设置中填写以下地址，选择 Bearer Token
+                并粘贴密钥。不要把密钥发到聊天或放入网址。
+              </p>
+              <CopyBlock value={endpoint} action="复制地址" />
+              <CopyBlock value={issued.token} action="复制密钥" primary />
+              <p>
+                若只有 Headers 选项，名称填 Authorization，值填
+                Bearer、一个空格和密钥。
+              </p>
+              <button onClick={() => setIssued(undefined)}>
+                完成并隐藏密钥
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                void run(async () => {
+                  const { data, error } = await db!.rpc(
+                    "create_assistant_key",
+                    {
+                      label: String(form.get("label")).trim(),
+                      days: Number(form.get("days")),
+                      imports: form.has("imports"),
+                    },
+                  );
+                  if (error || !data?.token) throw Error();
+                  setIssued(data);
+                  await load();
+                });
+              }}
+            >
+              <label>
+                助手名称
+                <input
+                  name="label"
+                  required
+                  maxLength={64}
+                  placeholder="例如 Dot"
+                />
+              </label>
+              <label>
+                有效期{" "}
+                <select name="days" defaultValue="30">
+                  {[7, 30, 90].map((days) => (
+                    <option key={days} value={days}>
+                      {days} 天
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="key-import">
+                <input type="checkbox" name="imports" />
+                允许首次整理和批量迁移，逐条确认后生效
+              </label>
+              <p>
+                持有密钥的人可以读写全部共享记忆，并删除助手写入且未经你编辑的记忆。仅自己可见的记录不共享。
+              </p>
+              <button className="on" disabled={busy}>
+                创建访问密钥
+              </button>
+            </form>
+          )}
+        </details>
+      )}
       <h2>已连接的助手</h2>
       <p>
         {local
@@ -162,6 +262,16 @@ function Connections({ user }: { user: User | null }) {
             <strong>{item.name}</strong>
             <br />
             <small>
+              {item.expires && (
+                <>
+                  密钥 ·{" "}
+                  {Date.parse(item.expires) <= Date.now()
+                    ? "已过期"
+                    : new Date(item.expires).toLocaleDateString() +
+                      " 到期"}{" "}
+                  ·{" "}
+                </>
+              )}
               {item.space === "both"
                 ? "全部共享记忆"
                 : item.space
@@ -299,6 +409,10 @@ function Connections({ user }: { user: User | null }) {
                   .eq("client_id", item.id)
                   .eq("user_id", user!.id);
                 if (error) throw error;
+                if (item.expires) {
+                  if (issued?.client_id === item.id) setIssued(undefined);
+                  return load();
+                }
                 const revoked = await db!.auth.oauth.revokeGrant({
                   clientId: String(item.id),
                 });
@@ -307,7 +421,7 @@ function Connections({ user }: { user: User | null }) {
               }, "已撤销授权。");
             }}
           >
-            撤销授权
+            {item.expires ? "撤销密钥" : "撤销授权"}
           </button>
         </div>
       ))}
@@ -1127,12 +1241,26 @@ function Library({ user }: { user: User | null }) {
             <article className="resume-sheet">
               <div className="memory-cover">
                 <h2>我的记忆</h2>
-                <p>{scoped.length ? `已保存 ${scoped.length} 条记忆` : "从熟悉你的助手开始"}</p>
+                <p>
+                  {scoped.length
+                    ? `已保存 ${scoped.length} 条记忆`
+                    : "从熟悉你的助手开始"}
+                </p>
               </div>
-              {scoped.length ? <Profile rows={scoped} open={open} /> : (
+              {scoped.length ? (
+                <Profile rows={scoped} open={open} />
+              ) : (
                 <div className="empty-library">
-                  <p>{reviews.length ? "在上方确认想保留的记忆，它们就会出现在这里。" : "连接一个助手，把你常说的偏好和正在做的事带到下一次对话。"}</p>
-                  {!reviews.length && <button className="on" onClick={() => go(1)}>连接助手　→</button>}
+                  <p>
+                    {reviews.length
+                      ? "在上方确认想保留的记忆，它们就会出现在这里。"
+                      : "连接一个助手，把你常说的偏好和正在做的事带到下一次对话。"}
+                  </p>
+                  {!reviews.length && (
+                    <button className="on" onClick={() => go(1)}>
+                      连接助手　→
+                    </button>
+                  )}
                 </div>
               )}
             </article>

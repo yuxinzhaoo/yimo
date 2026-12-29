@@ -504,3 +504,10 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
   header nav button:not(.account) { grid-row: 2; width: 100%; padding-inline: 4px; }
   header nav .brand { font-size: 26px; }
 }
+.key-panel { padding: 0 18px; margin-bottom: 26px; border: 1px solid var(--line); border-radius: 16px; background: #fffaf0; }
+.key-panel summary { font-weight: 650; }
+.key-panel[open] { padding-bottom: 16px; }
+.key-panel pre { overflow-wrap: anywhere; user-select: all; }
+.key-import { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; }
+.key-import input { width: auto; margin: 0; }
+.key-panel [role=status]:empty { display: none; }

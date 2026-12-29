@@ -71,7 +71,7 @@ function prepare<T extends z.infer<typeof fact>>(item: T) {
   return { ...item, sensitive: item.sensitive || sensitiveText(text) };
 }
 export function createServer(
-  store: Store,
+  store: Pick<Store, "read" | "byId" | "remove">,
   local: boolean,
   operations: AgentOperations,
 ) {

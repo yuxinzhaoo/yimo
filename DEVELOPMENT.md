@@ -85,3 +85,11 @@ npm run dev
 - 两种模式共用 allow_import。是否由用户主动发起由助手按 Instructions 判断，服务器验证连接、导入开关、授权范围和批量上限。迁移只能进入本人审核队列。
 - 仅在获授权范围比对已生效和待审正文。优先匹配已有主题，缺键时按标题。新主题在双权限下按 work./project./career. 等前缀和栏目分配，其余默认 personal。补充判断使用完整原文包含关系，不能保证语义去重。
 - 每批返回 received、duplicates、blocked、queued、new、merge 和 conflict。网页展示最近一批，累计结果由助手汇总。关闭导入后请求应被拒绝。测试见 tests/review.test.ts、tests/engine.test.ts、tests/mcp.test.ts。
+
+## 008 独立访问密钥
+
+备份后在已执行 007 的测试库运行 [008](supabase/migrations/008_access_keys.sql)，验证后再升级生产库和发布应用。不需要增加 Vercel 环境变量。密钥只用于云端。浏览器授权仍走原来的 OAuth 路径。
+
+- 仅登录的本人可创建密钥，数据库保存 SHA-256 摘要。独立连接删除后关联摘要级联删除。每次请求及每次操作均检查有效期和连接。
+- assistant_key_call 仅供 anon 以密钥调用，固定允许的操作。通过验证后使用函数内的请求身份调用审核、写入和导入函数。读取和删除显式限定账号、授权范围、来源和版本。不要记录 Authorization、RPC 参数或创建响应。
+- 用 npm test 验证 PGlite 隔离与撤权。在 Supabase 测试库创建一把短期密钥，验证 get_onboarding、读取和撤销后返回 401，同时确认原 OAuth 仍可用。不要将真实密钥放入测试代码。
