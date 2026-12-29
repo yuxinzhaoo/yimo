@@ -176,156 +176,146 @@ function Connections({ user }: { user: User | null }) {
     void run(load);
   }, []);
   return (
-    <section>
+    <>
       {!local && (
-        <details
-          className="key-panel"
-          onToggle={(event) => {
-            if (!event.currentTarget.open) setIssued(undefined);
-          }}
-        >
-          <summary>无法完成浏览器授权？使用独立访问密钥</summary>
-          <p>
-            适用于支持 Bearer Token
-            或自定义请求头的助手。每个助手使用一把密钥，可随时单独撤销。
-          </p>
-          {issued ? (
-            <div>
-              <strong>密钥仅显示这一次</strong>
-              <p>
-                在助手的 MCP 设置中填写以下地址，选择 Bearer Token
-                并粘贴密钥。不要把密钥发到聊天或放入网址。
-              </p>
-              <CopyBlock value={endpoint} action="复制地址" />
-              <CopyBlock value={issued.token} action="复制密钥" primary />
-              <p>
-                若只有 Headers 选项，名称填 Authorization，值填
-                Bearer、一个空格和密钥。
-              </p>
-              <button onClick={() => setIssued(undefined)}>
-                完成并隐藏密钥
-              </button>
-            </div>
-          ) : (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                const form = new FormData(event.currentTarget);
-                void run(async () => {
-                  const { data, error } = await db!.rpc(
-                    "create_assistant_key",
-                    {
-                      label: String(form.get("label")).trim(),
-                      days: Number(form.get("days")),
-                      imports: true,
-                    },
-                  );
-                  if (error || !data?.token) throw Error();
-                  setIssued(data);
-                  await load();
-                });
-              }}
-            >
-              <label>
-                助手名称
-                <input
-                  name="label"
-                  required
-                  maxLength={64}
-                  placeholder="例如 Dot"
-                />
-              </label>
-              <label>
-                有效期{" "}
-                <select name="days" defaultValue="30">
-                  {[7, 30, 90].map((days) => (
-                    <option key={days} value={days}>
-                      {days} 天
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p>助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到 Yimo。</p>
-              <p>
-                持有密钥的人可以读写全部共享记忆，并删除助手写入且未经你编辑的记忆。仅自己可见的记录不共享。
-              </p>
-              <button className="on" disabled={busy}>
-                创建访问密钥
-              </button>
-            </form>
-          )}
-        </details>
-      )}
-      <h2>已连接的助手</h2>
-      <p>
-        {local
-          ? "助手只能访问已授权的空间。"
-          : "新授权的助手共用一份记忆库。旧连接保留原有权限，如需访问全部共享记忆，请撤销后重新授权。"}
-        已有对话可能保留先前读取的内容。
-      </p>
-      {items.map((item) => (
-        <div className="identity" key={item.id}>
-          <div>
-            <strong>{item.name}</strong>
-            <br />
-            <small>
-              {item.expires && (
-                <>
-                  密钥 ·{" "}
-                  {Date.parse(item.expires) <= Date.now()
-                    ? "已过期"
-                    : new Date(item.expires).toLocaleDateString() +
-                      " 到期"}{" "}
-                  ·{" "}
-                </>
-              )}
-              {item.space === "both"
-                ? "全部共享记忆"
-                : item.space
-                  ? "仅" + spaces[item.space] + "权限"
-                  : "请重新授权"}{" "}
-              · {String(item.id).slice(0, 8)}
-            </small>
-          </div>
-          {item.space && (
-            <details>
-              <summary>导入记忆{item.allowImport ? "" : "（已关闭）"}</summary>
-              <p>
-                首次整理最多 8 条。主动迁移可分多批，所有候选都需要你逐条确认。
-              </p>
-              {item.migration && (
+        <section>
+          <h2>连接新助手</h2>
+          <details
+            className="key-panel"
+            onToggle={(event) => {
+              if (!event.currentTarget.open) setIssued(undefined);
+            }}
+          >
+            <summary>无法完成浏览器授权？使用独立访问密钥</summary>
+            <p>
+              适用于支持 Bearer Token
+              或自定义请求头的助手。每个助手使用一把密钥，可随时单独撤销。
+            </p>
+            {issued ? (
+              <div>
+                <strong>密钥仅显示这一次</strong>
                 <p>
-                  最近一批收到 {item.migration.received} 条，重复{" "}
-                  {item.migration.duplicates} 条，拦截 {item.migration.blocked}{" "}
-                  条。提交审核 {item.migration.queued} 条（新增{" "}
-                  {item.migration.new}，补充 {item.migration.merge}，待核对{" "}
-                  {item.migration.conflict}）。
+                  在助手的 MCP 设置中填写以下地址，选择 Bearer Token
+                  并粘贴密钥。不要把密钥发到聊天或放入网址。
                 </p>
-              )}
-              <p>{item.completed?.length ? "已提交过首次整理" : "尚未提交"}</p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    if (local)
-                      return localChange({
-                        action: "consent",
-                        id: item.id,
-                        allow: !item.allowImport,
-                      });
-                    const { error } = await db!
-                      .from("agent_connections")
-                      .update({ allow_import: !item.allowImport })
-                      .eq("user_id", user!.id)
-                      .eq("client_id", String(item.id));
-                    if (error) throw error;
+                <CopyBlock value={endpoint} action="复制地址" />
+                <CopyBlock value={issued.token} action="复制密钥" primary />
+                <p>
+                  若只有 Headers 选项，名称填 Authorization，值填
+                  Bearer、一个空格和密钥。
+                </p>
+                <button onClick={() => setIssued(undefined)}>
+                  完成并隐藏密钥
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  void run(async () => {
+                    const { data, error } = await db!.rpc(
+                      "create_assistant_key",
+                      {
+                        label: String(form.get("label")).trim(),
+                        days: Number(form.get("days")),
+                        imports: true,
+                      },
+                    );
+                    if (error || !data?.token) throw Error();
+                    setIssued(data);
                     await load();
-                  })
-                }
+                  });
+                }}
               >
-                {item.allowImport ? "关闭导入" : "允许从助手导入已有信息"}
-              </button>
-              {item.allowImport && !!item.completed?.length && (
+                <label>
+                  助手名称
+                  <input
+                    name="label"
+                    required
+                    maxLength={64}
+                    placeholder="例如 Dot"
+                  />
+                </label>
+                <label>
+                  有效期{" "}
+                  <select name="days" defaultValue="30">
+                    {[7, 30, 90].map((days) => (
+                      <option key={days} value={days}>
+                        {days} 天
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到
+                  Yimo。
+                </p>
+                <p>
+                  持有密钥的人可以读写全部共享记忆，并删除助手写入且未经你编辑的记忆。仅自己可见的记录不共享。
+                </p>
+                <button className="on" disabled={busy}>
+                  创建访问密钥
+                </button>
+              </form>
+            )}
+          </details>
+          <CloudGuide />
+        </section>
+      )}
+      <section>
+        <h2>已连接的助手</h2>
+        <p>
+          {local
+            ? "助手只能访问已授权的空间。"
+            : "新授权的助手共用一份记忆库。旧连接保留原有权限，如需访问全部共享记忆，请撤销后重新授权。"}
+          已有对话可能保留先前读取的内容。
+        </p>
+        {items.map((item) => (
+          <div className="identity" key={item.id}>
+            <div>
+              <strong>{item.name}</strong>
+              <br />
+              <small>
+                {item.expires && (
+                  <>
+                    密钥 ·{" "}
+                    {Date.parse(item.expires) <= Date.now()
+                      ? "已过期"
+                      : new Date(item.expires).toLocaleDateString() +
+                        " 到期"}{" "}
+                    ·{" "}
+                  </>
+                )}
+                {item.space === "both"
+                  ? "全部共享记忆"
+                  : item.space
+                    ? "仅" + spaces[item.space] + "权限"
+                    : "请重新授权"}{" "}
+                · {String(item.id).slice(0, 8)}
+              </small>
+            </div>
+            {item.space && (
+              <details>
+                <summary>
+                  导入记忆{item.allowImport ? "" : "（已关闭）"}
+                </summary>
+                <p>
+                  首次整理最多 8
+                  条。主动迁移可分多批，所有候选都需要你逐条确认。
+                </p>
+                {item.migration && (
+                  <p>
+                    最近一批收到 {item.migration.received} 条，重复{" "}
+                    {item.migration.duplicates} 条，拦截{" "}
+                    {item.migration.blocked} 条。提交审核{" "}
+                    {item.migration.queued} 条（新增 {item.migration.new}，补充{" "}
+                    {item.migration.merge}，待核对 {item.migration.conflict}）。
+                  </p>
+                )}
+                <p>
+                  {item.completed?.length ? "已提交过首次整理" : "尚未提交"}
+                </p>
                 <button
                   disabled={busy}
                   onClick={() =>
@@ -334,172 +324,199 @@ function Connections({ user }: { user: User | null }) {
                         return localChange({
                           action: "consent",
                           id: item.id,
-                          allow: true,
-                          reset: true,
+                          allow: !item.allowImport,
                         });
                       const { error } = await db!
                         .from("agent_connections")
-                        .update({ completed: [], initial_count: 0 })
+                        .update({ allow_import: !item.allowImport })
                         .eq("user_id", user!.id)
                         .eq("client_id", String(item.id));
                       if (error) throw error;
                       await load();
-                    }, "已重置导入状态，请重新发送初始化消息。")
+                    })
                   }
                 >
-                  重新允许首次整理
+                  {item.allowImport ? "关闭导入" : "允许从助手导入已有信息"}
                 </button>
-              )}
-              {item.allowImport && (
-                <>
-                  <h4>迁移已有记忆</h4>
-                  <p>
-                    将下面的消息发送给 {item.name}
-                    。迁移范围取决于该助手能读取的内容。
-                  </p>
-                  <CopyBlock
-                    value={migrationMessage}
-                    action="复制迁移消息"
-                    primary
-                  />
-                  <h4>首次整理</h4>
-                  <p>助手没有自动开始？把这句话发给它。</p>
-                  <pre>{initMessage}</pre>
+                {item.allowImport && !!item.completed?.length && (
                   <button
+                    disabled={busy}
                     onClick={() =>
-                      run(
-                        () => navigator.clipboard.writeText(initMessage),
-                        "已复制初始化消息",
-                      )
+                      run(async () => {
+                        if (local)
+                          return localChange({
+                            action: "consent",
+                            id: item.id,
+                            allow: true,
+                            reset: true,
+                          });
+                        const { error } = await db!
+                          .from("agent_connections")
+                          .update({ completed: [], initial_count: 0 })
+                          .eq("user_id", user!.id)
+                          .eq("client_id", String(item.id));
+                        if (error) throw error;
+                        await load();
+                      }, "已重置导入状态，请重新发送初始化消息。")
                     }
                   >
-                    复制初始化消息
+                    重新允许首次整理
                   </button>
-                </>
-              )}
-            </details>
-          )}
-          {local && (
-            <Roles
-              value={item.space}
-              disabled={busy}
-              choose={(space) => {
-                if (
-                  space === "both" ||
-                  space === item.space ||
-                  !confirm(
-                    "将 " +
-                      item.name +
-                      " 的访问范围设为" +
-                      spaces[space] +
-                      "空间？已有记忆不会移动。修改后首次导入将关闭。",
+                )}
+                {item.allowImport && (
+                  <>
+                    <h4>迁移已有记忆</h4>
+                    <p>
+                      将下面的消息发送给 {item.name}
+                      。迁移范围取决于该助手能读取的内容。
+                    </p>
+                    <CopyBlock
+                      value={migrationMessage}
+                      action="复制迁移消息"
+                      primary
+                    />
+                    <h4>首次整理</h4>
+                    <p>助手没有自动开始？把这句话发给它。</p>
+                    <pre>{initMessage}</pre>
+                    <button
+                      onClick={() =>
+                        run(
+                          () => navigator.clipboard.writeText(initMessage),
+                          "已复制初始化消息",
+                        )
+                      }
+                    >
+                      复制初始化消息
+                    </button>
+                  </>
+                )}
+              </details>
+            )}
+            {local && (
+              <Roles
+                value={item.space}
+                disabled={busy}
+                choose={(space) => {
+                  if (
+                    space === "both" ||
+                    space === item.space ||
+                    !confirm(
+                      "将 " +
+                        item.name +
+                        " 的访问范围设为" +
+                        spaces[space] +
+                        "空间？已有记忆不会移动。修改后首次导入将关闭。",
+                    )
                   )
-                )
-                  return;
-                void run(
-                  () => localChange({ action: "change", id: item.id, space }),
-                  "已保存，下一次请求生效。",
+                    return;
+                  void run(
+                    () => localChange({ action: "change", id: item.id, space }),
+                    "已保存，下一次请求生效。",
+                  );
+                }}
+              />
+            )}
+            <button
+              disabled={busy}
+              onClick={() => {
+                if (!confirm("撤销 " + item.name + " 的访问权限？")) return;
+                void run(async () => {
+                  if (local)
+                    return localChange({ action: "remove", id: item.id });
+                  const { error } = await db!
+                    .from("agent_connections")
+                    .delete()
+                    .eq("client_id", item.id)
+                    .eq("user_id", user!.id);
+                  if (error) throw error;
+                  if (item.expires) {
+                    if (issued?.client_id === item.id) setIssued(undefined);
+                    return load();
+                  }
+                  const revoked = await db!.auth.oauth.revokeGrant({
+                    clientId: String(item.id),
+                  });
+                  await load();
+                  if (revoked.error) throw revoked.error;
+                }, "已撤销授权。");
+              }}
+            >
+              {item.expires ? "撤销密钥" : "撤销授权"}
+            </button>
+          </div>
+        ))}
+        {!items.length && !busy && !message && <p>暂无连接</p>}
+        <p role="status">{busy ? "正在处理…" : message}</p>
+        <button disabled={busy} onClick={() => run(load)}>
+          刷新列表
+        </button>
+        {local && (
+          <>
+            <h3>添加本机助手</h3>
+            <p>
+              填写助手名称，选择角色来指定它能访问的空间。每个助手单独生成一份配置，请勿分享。
+            </p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const name = new FormData(event.currentTarget).get("name");
+                void run(() =>
+                  localChange({ action: "create", name, space: role }),
                 );
               }}
-            />
-          )}
-          <button
-            disabled={busy}
-            onClick={() => {
-              if (!confirm("撤销 " + item.name + " 的访问权限？")) return;
-              void run(async () => {
-                if (local)
-                  return localChange({ action: "remove", id: item.id });
-                const { error } = await db!
-                  .from("agent_connections")
-                  .delete()
-                  .eq("client_id", item.id)
-                  .eq("user_id", user!.id);
-                if (error) throw error;
-                if (item.expires) {
-                  if (issued?.client_id === item.id) setIssued(undefined);
-                  return load();
-                }
-                const revoked = await db!.auth.oauth.revokeGrant({
-                  clientId: String(item.id),
-                });
-                await load();
-                if (revoked.error) throw revoked.error;
-              }, "已撤销授权。");
-            }}
-          >
-            {item.expires ? "撤销密钥" : "撤销授权"}
-          </button>
-        </div>
-      ))}
-      {!items.length && !busy && !message && <p>暂无连接</p>}
-      <p role="status">{busy ? "正在处理…" : message}</p>
-      <button disabled={busy} onClick={() => run(load)}>
-        刷新列表
-      </button>
-      {local && (
-        <>
-          <h3>添加本机助手</h3>
-          <p>
-            填写助手名称，选择角色来指定它能访问的空间。每个助手单独生成一份配置，请勿分享。
-          </p>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const name = new FormData(event.currentTarget).get("name");
-              void run(() =>
-                localChange({ action: "create", name, space: role }),
-              );
-            }}
-          >
-            <input
-              name="name"
-              aria-label="助手名称"
-              placeholder="助手名称，例如 Codex"
-              required
-              maxLength={64}
-            />
-            <Roles
-              value={role}
-              choose={(value) => {
-                if (value !== "both") choose(value);
-              }}
-              disabled={busy}
-            />
-            <button disabled={busy || !role} className="on">
-              生成连接配置
-            </button>
-          </form>
-          {config && (
-            <>
-              <p>打开助手的 MCP 设置，添加本地服务（STDIO）。</p>
-              <pre>{config}</pre>
-              <button
-                onClick={() =>
-                  run(() => navigator.clipboard.writeText(config), "已复制配置")
-                }
-              >
-                复制配置
+            >
+              <input
+                name="name"
+                aria-label="助手名称"
+                placeholder="助手名称，例如 Codex"
+                required
+                maxLength={64}
+              />
+              <Roles
+                value={role}
+                choose={(value) => {
+                  if (value !== "both") choose(value);
+                }}
+                disabled={busy}
+              />
+              <button disabled={busy || !role} className="on">
+                生成连接配置
               </button>
-              <details>
-                <summary>配置填在哪里？</summary>
+            </form>
+            {config && (
+              <>
+                <p>打开助手的 MCP 设置，添加本地服务（STDIO）。</p>
+                <pre>{config}</pre>
+                <button
+                  onClick={() =>
+                    run(
+                      () => navigator.clipboard.writeText(config),
+                      "已复制配置",
+                    )
+                  }
+                >
+                  复制配置
+                </button>
+                <details>
+                  <summary>配置填在哪里？</summary>
+                  <p>
+                    旧版 STDIO
+                    连接请重新生成配置。如果是表单，分别填写命令、参数和两个环境变量
+                    YIMO_DB、YIMO_CONNECTION。
+                  </p>
+                  <p>
+                    如果是 JSON，把 yimo-local 这一项加到已有的 mcpServers 里。
+                  </p>
+                </details>
                 <p>
-                  旧版 STDIO
-                  连接请重新生成配置。如果是表单，分别填写命令、参数和两个环境变量
-                  YIMO_DB、YIMO_CONNECTION。
+                  保存并重新连接，然后问助手「用 yimo-local 查一下我的记忆」。
                 </p>
-                <p>
-                  如果是 JSON，把 yimo-local 这一项加到已有的 mcpServers 里。
-                </p>
-              </details>
-              <p>
-                保存并重新连接，然后问助手「用 yimo-local 查一下我的记忆」。
-              </p>
-            </>
-          )}
-        </>
-      )}
-    </section>
+              </>
+            )}
+          </>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -568,7 +585,6 @@ function CloudGuide() {
   const guide = agent && guides[agent];
   return (
     <>
-      <h2>连接新助手</h2>
       <p>选择你正在使用的助手，查看连接步骤。</p>
       <div className="agent-options" role="group" aria-label="选择助手">
         {(["WorkBuddy", "Codex", "Muse"] as const).map((name) => (
@@ -602,9 +618,7 @@ function CloudGuide() {
             </li>
             {guide.next && <li>{guide.next}</li>}
             <li>在 Yimo 授权页核对账号，点击「允许访问」。</li>
-            <li>
-              助手整理完成后，回到 Yimo 的「记忆库」逐条确认候选记忆。
-            </li>
+            <li>助手整理完成后，回到 Yimo 的「记忆库」逐条确认候选记忆。</li>
           </ol>
           <p>
             助手会按需使用记忆，实际调用取决于客户端。若没有开始整理，可在下方已连接的助手中展开「导入记忆」，复制消息发给助手。
@@ -789,7 +803,8 @@ export default function Yimo({ home = false }: { home?: boolean }) {
               读取和更新你的全部共享记忆，包括生活和工作内容。仅自己可见的记录不会共享。
             </p>
             <p>
-              助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到 Yimo。
+              助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到
+              Yimo。
             </p>
             <p>
               助手可以删除由助手写入、未经你编辑的记忆。
@@ -821,8 +836,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                           skipBrowserRedirect: true,
                         });
                         if (error || !data) throw error;
-                        if (i)
-                          await assign(user.id, details.client.id);
+                        if (i) await assign(user.id, details.client.id);
                         location.assign(data.redirect_url);
                       } catch {
                         notify("连接未完成，请在「连接助手」检查授权后重试。");
@@ -1105,14 +1119,14 @@ function Library({ user }: { user: User | null }) {
       <main>
         {error && !edit && <p role="alert">{error}</p>}
         {tab === 1 ? (
-          <>
-            {!local && (
-              <section>
-                <CloudGuide />
-              </section>
-            )}
-            {(local || user) && <Connections user={user} />}
-          </>
+          local || user ? (
+            <Connections user={user} />
+          ) : (
+            <section>
+              <h2>连接新助手</h2>
+              <CloudGuide />
+            </section>
+          )
         ) : tab === 2 ? (
           <section>
             <h2>{local ? "本地设置" : "账号与授权"}</h2>
