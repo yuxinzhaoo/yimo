@@ -1,7 +1,7 @@
 .landing {
   min-height: 100vh;
-  background: #fcfbff;
-  color: #201c39;
+  background: var(--paper);
+  color: var(--ink);
 }
 .landing nav {
   gap: 26px;
@@ -11,7 +11,7 @@
   width: auto;
 }
 .landing a {
-  color: #514d69;
+  color: var(--muted);
   text-decoration: none;
   font-size: 14px;
 }
@@ -19,7 +19,7 @@
   text-decoration: underline;
 }
 .landing nav button {
-  border: 1px solid #ded9f3;
+  border: 1px solid var(--line);
   padding: 7px 22px;
   width: auto;
 }
@@ -37,12 +37,12 @@
 }
 .pitch em {
   font-style: normal;
-  color: #6452da;
+  color: var(--teal);
 }
 .pitch p,
 .notes,
 #connect p {
-  color: #645f7a;
+  color: var(--muted);
   line-height: 1.9;
 }
 .pitch p {
@@ -53,19 +53,19 @@
 .pitch button.on {
   margin-right: 22px;
   padding: 14px 22px;
-  box-shadow: 0 8px 24px #6452da30;
+  box-shadow: 0 8px 24px #073e3824;
 }
 .scene {
   border-radius: 32px;
   padding: 48px 8% 104px;
   background:
     url(/hills.svg) right bottom/135% auto no-repeat,
-    linear-gradient(155deg, #f0edff, #b9adff);
+    linear-gradient(155deg, #ffefd9, #ffdea9);
 }
 .example {
   border-radius: 23px;
   background: #ffffffed;
-  box-shadow: 0 20px 50px #3525882b;
+  box-shadow: 0 20px 50px #073e3824;
   padding: 26px;
   backdrop-filter: blur(14px);
 }
@@ -75,7 +75,7 @@
 .choices {
   display: flex;
   gap: 4px;
-  background: #f1eff9;
+  background: var(--mint);
   padding: 4px;
   border-radius: 12px;
   margin: 16px 0;
@@ -89,16 +89,16 @@
 }
 .choices button[aria-pressed="true"] {
   background: white;
-  color: #5742ce;
-  box-shadow: 0 2px 6px #36268f12;
+  color: var(--teal);
+  box-shadow: 0 2px 6px #12373512;
 }
 .example p {
   margin: 4px 0 12px;
 }
 .reply {
   padding: 12px 14px;
-  color: #4a38a7;
-  background: #ece8ff;
+  color: var(--teal);
+  background: var(--mint);
   border-radius: 4px 14px 14px;
 }
 #connect {
@@ -106,7 +106,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  border-block: 1px solid #e5e0f2;
+  border-block: 1px solid var(--line);
   padding: 32px 0;
 }
 #connect h2,
@@ -122,15 +122,15 @@
   align-items: center;
   padding: 8px 8px 8px 18px;
   gap: 14px;
-  border: 1px solid #e0dcf0;
+  border: 1px solid var(--line);
   background: white;
   border-radius: 16px;
   overflow-wrap: anywhere;
 }
 .endpoint button {
   white-space: nowrap;
-  background: #eeebff;
-  color: #4939af;
+  background: var(--mint);
+  color: var(--teal);
   border: none;
 }
 .notes {
@@ -140,7 +140,7 @@
   padding: 28px 0 72px;
 }
 .notes h3 {
-  color: #292344;
+  color: var(--ink);
 }
 .landing dialog .auth {
   width: 100%;
@@ -198,4 +198,37 @@
   .choices button {
     font-size: 13px;
   }
+}
+
+.landing { background: radial-gradient(ellipse at 78% 18%, #ffedcf77, transparent 44%), var(--paper); }
+.landing nav { border-bottom: 1px solid var(--line); }
+.landing nav button { color: var(--teal); background: transparent; border-color: #7eb3aa; }
+.landing nav button:hover { background: var(--mint); }
+.pitch em { position: relative; display: inline-block; z-index: 0; }
+.pitch em::after {
+  content: ""; position: absolute; inset: auto 9% 2% 0; height: .16em;
+  transform: rotate(-2deg); border-radius: 55% 45%; background: #ffc379; z-index: -1;
+}
+.scene {
+  background: url(/hills.svg) right bottom / 100% auto no-repeat,
+    linear-gradient(145deg, #f6e6c8, #fff0d9 62%, #ffdab0);
+  padding: 34px 7% clamp(126px, 14vw, 172px);
+  border-radius: 40px 40px 88px 40px;
+}
+.example { background: #fffefa; box-shadow: 0 14px 35px #66472214; }
+.example strong { font-size: 15px; }
+.example hr { margin: 18px 0; border: 0; border-top: 1px dashed #cfded6; }
+.reply { background: var(--mint); font-weight: 600; }
+.notes h3::before { width: 12px; height: 15px; }
+@media (max-width: 940px) {
+  .scene { background-size: min(100%, 540px) auto, cover; padding: 24px 5% min(32vw,165px); border-radius: 26px; }
+  .pitch h1 { font-size: clamp(36px,8vw,58px); }
+  .notes { gap: 4px; }
+  .landing nav button { width: auto; }
+}
+@media (max-width: 480px) {
+  .pitch button.on { margin-right: 12px; padding: 12px 16px; }
+  .example { padding: 16px; }
+  .landing nav b { font-size: 24px; }
+  .endpoint { padding-left: 12px; gap: 6px; }
 }

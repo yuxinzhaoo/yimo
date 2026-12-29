@@ -1,4 +1,5 @@
 "use client";
+import Brand from "./brand";
 import { sections, sectionFor } from "../../packages/memory-core/sections";
 import { classify } from "../../packages/memory-core/engine";
 import { memoryCore } from "../../packages/memory-core";
@@ -603,7 +604,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
   if (db && !user) {
     const loginForm = (
       <section className="auth">
-        <b>✳ Yimo</b>
+        <Brand />
         <h1>登录你的记忆库</h1>
         {(["google", "github"] as const).map((provider) => (
           <button
@@ -658,7 +659,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
   if (aid)
     return (
       <section className="auth consent">
-        <b>✳ Yimo</b>
+        <Brand />
         {details && details.user.id === user?.id ? (
           <>
             <h2>{details.client.name} 请求访问你的记忆库</h2>
@@ -941,7 +942,7 @@ function Library({ user }: { user: User | null }) {
             href={local ? "/" : "/home"}
             title={local ? "本地记忆库" : "查看官网"}
           >
-            <b>✳ Yimo</b>
+            <Brand />
           </a>
           {tabs.map((t, i) => (
             <button
@@ -1124,8 +1125,16 @@ function Library({ user }: { user: User | null }) {
               />
             )}
             <article className="resume-sheet">
-              <h2>我的记忆</h2>
-              <Profile rows={scoped} open={open} />
+              <div className="memory-cover">
+                <h2>我的记忆</h2>
+                <p>{scoped.length ? `已保存 ${scoped.length} 条记忆` : "从熟悉你的助手开始"}</p>
+              </div>
+              {scoped.length ? <Profile rows={scoped} open={open} /> : (
+                <div className="empty-library">
+                  <p>{reviews.length ? "在上方确认想保留的记忆，它们就会出现在这里。" : "连接一个助手，把你常说的偏好和正在做的事带到下一次对话。"}</p>
+                  {!reviews.length && <button className="on" onClick={() => go(1)}>连接助手　→</button>}
+                </div>
+              )}
             </article>
             {suggestions.map((proposal) => {
               const original = scoped.find(
@@ -1295,7 +1304,6 @@ function Profile({
   rows: Memory[];
   open: (row: Memory) => void;
 }) {
-  if (!rows.length) return <p>还没有记忆</p>;
   const groups = new Map<string, Memory[]>();
   for (const row of rows) {
     const heading = sectionFor(row);

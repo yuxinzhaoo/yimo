@@ -1,4 +1,5 @@
 "use client";
+import Brand from "../web/brand";
 
 import { useState, useRef, type ReactNode } from "react";
 import { site } from "./config";
@@ -35,7 +36,7 @@ export default function Landing({ children, signedIn = false }: { children?: Rea
   return (
     <div className="landing">
       <nav>
-        <b>✳ Yimo</b>
+        <Brand />
         <a href="#connect">连接助手</a>
         <a href="https://github.com/yuxinzhaoo/yimo">GitHub ↗</a>
         <button onClick={open}>{signedIn ? "记忆库" : "登录"}</button>
@@ -59,7 +60,7 @@ export default function Landing({ children, signedIn = false }: { children?: Rea
           </div>
           <div className="scene">
             <div className="example">
-              <strong>✳　记忆示例</strong>
+              <strong>记忆示例</strong>
               <div className="choices">
                 {examples.map(([label], i) => (
                   <button
@@ -110,15 +111,15 @@ export default function Landing({ children, signedIn = false }: { children?: Rea
         <div className="notes">
           <div>
             <h3>自己管理记忆</h3>
-            分别查看个人和工作简历，点击内容即可修正或删除。
+            在一份记忆库里查看偏好、项目和经历，随时修改或删除。
           </div>
           <div>
-            <h3>决定何时记忆</h3>
-            手动要求助手记住一件事，或将自动调用指令加入助手的系统提示词。
+            <h3>逐条确认</h3>
+            首次整理和迁移的记忆，由你逐条确认后再供助手使用。
           </div>
           <div>
             <h3>管理访问权限</h3>
-            助手只能读写和删除所选空间的记忆。可在「连接助手」修改角色或撤销授权。
+            查看哪些助手可以访问你的记忆，随时在「连接助手」撤销授权。
           </div>
         </div>
       </main>
