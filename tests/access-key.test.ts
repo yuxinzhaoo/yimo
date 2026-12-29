@@ -20,6 +20,20 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
       .filter((x) => x.endsWith(".sql"))
       .sort())
       await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
+    assert.doesNotMatch(
+      readFileSync("supabase/migrations/008_access_keys.sql", "utf8"),
+      /request[.]jwt|set_config/i,
+    );
+    for (const role of ["anon", "authenticated"]) {
+      const helpers = await db.query(
+        `select has_function_privilege($1, oid, 'EXECUTE') as allowed
+        from pg_proc where pronamespace='public'::regnamespace
+        and proname in ('submit_verified','verified_capture_fact','verified_import_memories','verified_migrate_memories')`,
+        [role],
+      );
+      assert.equal(helpers.rows.length, 4);
+      assert.ok(helpers.rows.every((r) => r.allowed === false));
+    }
     const owner = (id: string) =>
       db.exec(
         `set role authenticated;set "request.jwt.claims"='{"sub":"${id}"}'`,
@@ -103,6 +117,10 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
     assert.equal(
       (await rpc(k.token, "remove", { id: row.id, version: 1 })).id,
       row.id,
+    );
+    assert.equal(
+      (await rpc(k.token, "capture", {title: "method", content: "use short lists"})).status,
+      "blocked",
     );
     await owner(a);
     assert.equal(await q("select has_credential($1) v", [other.token]), true);

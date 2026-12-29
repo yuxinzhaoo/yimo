@@ -91,5 +91,5 @@ npm run dev
 备份后在已执行 007 的测试库运行 [008](supabase/migrations/008_access_keys.sql)，验证后再升级生产库和发布应用。不需要增加 Vercel 环境变量。密钥只用于云端。浏览器授权仍走原来的 OAuth 路径。
 
 - 仅登录的本人可创建密钥，数据库保存 SHA-256 摘要。独立连接删除后关联摘要级联删除。每次请求及每次操作均检查有效期和连接。
-- assistant_key_call 仅供 anon 以密钥调用，固定允许的操作。通过验证后使用函数内的请求身份调用审核、写入和导入函数。读取和删除显式限定账号、授权范围、来源和版本。不要记录 Authorization、RPC 参数或创建响应。
+- assistant_key_call 仅供 anon 以密钥调用，固定允许的操作。通过验证后显式传入连接所属账号和助手 ID。OAuth 从原始 JWT 读取身份。两个入口共用禁止客户端直接执行的内部函数，均不修改数据库 JWT 参数。读取和删除显式限定账号、授权范围、来源和版本。不要记录 Authorization、RPC 参数或创建响应。
 - 用 npm test 验证 PGlite 隔离与撤权。在 Supabase 测试库创建一把短期密钥，验证 get_onboarding、读取和撤销后返回 401，同时确认原 OAuth 仍可用。不要将真实密钥放入测试代码。
