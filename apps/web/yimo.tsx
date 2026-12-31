@@ -1074,12 +1074,18 @@ function Library({ user }: { user: User | null }) {
       clearInterval(timer);
     };
   }, [reload]);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
   async function save(form?: FormData) {
+    if (saving) return;
     if (!edit) return;
     const id = edit.id;
+    const category = String(form?.get("category") || sectionFor(edit));
+    const body = String(form?.get("content") || "").trim();
+    if (form && !body) return warn("请填写记忆内容。");
     const values = {
       space: (form?.get("space") || null) as Space | null,
-      type: String(form?.get("type") || "profile") as keyof typeof types,
+      type: String(form?.get("type") || classify({category})) as keyof typeof types,
       tags: String(form?.get("tags") || "")
         .split(/[,，]/)
         .map((x) => x.trim())
@@ -1087,9 +1093,9 @@ function Library({ user }: { user: User | null }) {
       core_override: String(
         form?.get("core_override") || "auto",
       ) as Memory["core_override"],
-      title: String(form?.get("title")).trim(),
-      content: String(form?.get("content")).trim(),
-      category: String(form?.get("category")).trim(),
+      title: String(form?.get("title") || "").trim() || category,
+      content: body,
+      category,
     };
     let item: Memory = {
       ...values,
@@ -1099,6 +1105,7 @@ function Library({ user }: { user: User | null }) {
       source: "Yimo",
     };
     if (db || local) {
+      setSaving(true);
       const core = local ? localClient : memoryCore(postgres(db!));
       const key = { id: local ? Number(id) : id, version: edit.version };
       try {
@@ -1107,11 +1114,14 @@ function Library({ user }: { user: User | null }) {
           item = { ...saved, id: String(saved.id) };
         } else await core.forget(key);
       } catch {
-        warn("操作失败，请检查内容或重新打开最新版本。");
+        warn("未保存。请检查内容，若记忆已更新，请复制你的修改后重新打开。");
         return;
+      } finally {
+        setSaving(false);
       }
     }
     set((old) => [...(form ? [item] : []), ...old.filter((x) => x.id !== id)]);
+    setNotice(!form ? "已删除记忆" : !values.space ? "已保存，仅自己可见" : "已保存到「"+category+"」");
     open(null);
     revision.current++;
     warn("");
@@ -1319,25 +1329,14 @@ function Library({ user }: { user: User | null }) {
                 <p>
                   {scoped.length
                     ? `已保存 ${scoped.length} 条记忆`
-                    : "从熟悉你的助手开始"}
+                    : "选择一个分类，写下你希望助手记住的事。"}
                 </p>
               </div>
-              {scoped.length ? (
-                <Profile rows={scoped} open={open} />
-              ) : (
-                <div className="empty-library">
-                  <p>
-                    {reviews.length
-                      ? "在上方确认想保留的记忆，它们就会出现在这里。"
-                      : "连接一个助手，把你常说的偏好和正在做的事带到下一次对话。"}
-                  </p>
-                  {!reviews.length && (
-                    <button className="on" onClick={() => go(1)}>
-                      连接助手　→
-                    </button>
-                  )}
-                </div>
-              )}
+              {notice && <p role="status" className="memory-notice">{notice}</p>}
+              <Profile rows={scoped} open={row=>{warn("");setNotice("");open(row)}} />
+              {!scoped.length && !reviews.length && <div className="empty-library">
+                <button onClick={() => go(1)}>从助手导入记忆 →</button>
+              </div>}
             </article>
             {suggestions.map((proposal) => {
               const original = scoped.find(
@@ -1391,50 +1390,42 @@ function Library({ user }: { user: User | null }) {
             ref={(el) => {
               if (el && !el.open) el.showModal();
             }}
-            onCancel={() => open(null)}
+            aria-labelledby="editor-heading"
+            className="memory-editor"
+            onCancel={e => {if(saving)e.preventDefault();else open(null)}}
           >
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                save(new FormData(e.currentTarget));
-              }}
-            >
-              <h2>{edit.id ? "编辑" : "新建"}记忆</h2>
+            <form onSubmit={e => {e.preventDefault();void save(new FormData(e.currentTarget))}}>
+              <h2 id="editor-heading">{edit.id ? "编辑" : "添加"}记忆</h2>
+              <fieldset disabled={saving}>
+                <label>内容
+                  <textarea autoFocus name="content" required rows={4} maxLength={12000}
+                    placeholder="例如，我喜欢先看结论，再看具体步骤。" defaultValue={edit.content}/>
+                </label>
+                <label>标题（选填）
+                  <input name="title" maxLength={120} placeholder="例如，沟通方式"
+                    defaultValue={edit.title===sectionFor(edit)?"":edit.title}/>
+                </label>
+                {projectOf(edit.memory_key) ? <input type="hidden" name="category" value={edit.category}/> :
+                  <label>分类
+                    <select name="category" defaultValue={sectionFor(edit)}>
+                      {sections.map(name=><option key={name}>{name}</option>)}
+                    </select>
+                  </label>}
+                {local || !edit.space ? <label>可见范围
+                  <select name="space" defaultValue={edit.space || ""}>
+                    {!edit.space && <option value="">仅自己可见</option>}
+                    <option value="personal">{local?"个人助手":"共享到我的记忆"}</option>
+                    <option value="work">{local?"工作助手":"共享到我的记忆（工作记录）"}</option>
+                  </select>
+                </label> : <>
+                  <input type="hidden" name="space" value={edit.space}/>
+                  <small>有权访问「我的记忆」的助手可读取这条内容。</small>
+                </>}
+                <details><summary>高级设置</summary>
               <label>
-                助手访问权限
-                <select name="space" defaultValue={edit.space || ""}>
-                  {!edit.space && <option value="">待分配 · 仅自己</option>}
-                  <option value="personal">仅限获个人权限的助手</option>
-                  <option value="work">仅限获工作权限的助手</option>
-                </select>
-              </label>
-              <label>
-                标题
-                <input
-                  name="title"
-                  required
-                  maxLength={120}
-                  defaultValue={edit.title}
-                />
-              </label>
-              <label>
-                分类
-                <input
-                  name="category"
-                  required
-                  maxLength={32}
-                  list="resume-sections"
-                  defaultValue={sectionFor(edit)}
-                />
-              </label>
-              <label>
-                <datalist id="resume-sections">
-                  {sections.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
                 记忆类型
-                <select name="type" defaultValue={classify(edit)}>
+                <select name="type" defaultValue={edit.id || edit.type ? classify(edit) : ""}>
+                  <option value="">按分类自动选择</option>
                   {Object.entries(types).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
@@ -1461,37 +1452,16 @@ function Library({ user }: { user: User | null }) {
                   <option value="excluded">仅按需查找</option>
                 </select>
               </label>
-              <label>
-                内容
-                <textarea
-                  name="content"
-                  required
-                  rows={6}
-                  maxLength={12000}
-                  defaultValue={edit.content}
-                />
-              </label>
-              {error}
-              <div className="bar">
-                {edit.id && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      confirm(
-                        local
-                          ? "永久删除这条记忆？"
-                          : "删除后将保留正文指纹，阻止助手再次写入相同内容。确认删除？",
-                      ) && save()
-                    }
-                  >
-                    删除
-                  </button>
-                )}
-                <button type="button" onClick={() => open(null)}>
-                  取消
-                </button>
-                <button className="on">保存</button>
-              </div>
+                </details>
+                {error && <p role="alert">{error}</p>}
+                <div className="bar">
+                  {edit.id && <button className="delete-memory" type="button" onClick={()=>{
+                    if(confirm(local?"永久删除这条记忆？":"删除后将保留正文指纹，阻止助手再次写入相同内容。确认删除？")) void save();
+                  }}>删除</button>}
+                  <button type="button" onClick={() => open(null)}>取消</button>
+                  <button className="on">{saving?"处理中…":"保存"}</button>
+                </div>
+              </fieldset>
             </form>
           </dialog>
         )}
@@ -1537,25 +1507,27 @@ function Profile({
         <button onClick={() => ignore([...ignored, rule])}>暂时跳过</button>
       </section>
     ))}
-    {groups.size > 0 && <dl className="resume-body">
+    <dl className="resume-body">
       {sections.map((heading) => {
-        const entries = groups.get(heading);
-        if (!entries) return null;
+        const entries = groups.get(heading) ?? [];
         return (
           <div key={heading}>
             <dt>{heading}</dt>
             <dd>
               {entries.map((row) => (
-                <button key={row.id} onClick={() => open(row)}>
+                <button className="memory-line" key={row.id} onClick={() => open(row)}>
+                  <span className="edit-mark">编辑</span>
                   {row.title !== heading && <strong>{row.title} · </strong>}
                   {row.content}
                 </button>
               ))}
+              <button className="add-memory" aria-label={"添加记忆到"+heading}
+                onClick={()=>open({space:"personal", category:heading})}>＋ 添加记忆</button>
             </dd>
           </div>
         );
       })}
-    </dl>}
+    </dl>
     {projects.size > 0 && <div className="memory-cover"><h2>我的项目</h2></div>}
     {[...projects].map(([slug, entries]) => (
       <details key={slug} className="project-memory">

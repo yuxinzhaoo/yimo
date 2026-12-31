@@ -515,3 +515,14 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .workspace details details { border:0; padding:10px 0; }
 .workspace details details:last-child summary { font-size:.9em; color:var(--muted); }
 .workspace details form { margin-top:12px; }
+
+.memory-notice { margin: 16px 6% 0; color: var(--teal); }
+.resume-body .add-memory { width: fit-content; color: var(--teal); font-size: 14px; font-weight: 600; }
+.resume-body .edit-mark { float: right; margin-left: 16px; font-size: 13px; color: var(--teal); }
+.resume-body .memory-line { display: flow-root; }
+.memory-editor { max-height: 90dvh; overflow: auto; }
+.memory-editor fieldset { margin: 0; padding: 0; min-width: 0; border: none; }
+.memory-editor textarea { resize: vertical; line-height: 1.6; }
+.memory-editor summary { padding: 14px 0; }
+.memory-editor .bar { justify-content: flex-end; gap: 10px; }
+.memory-editor .delete-memory { margin-right: auto; color: #a02a3e; }
