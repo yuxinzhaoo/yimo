@@ -77,6 +77,7 @@ export type Port = {
   restore: (parent: string, file: Entry) => Promise<void>;
 };
 export class Denied extends Error {}
+export class SyncRequired extends Error {}
 export function requireAccess(value: unknown): asserts value {
   if (!value) throw new Denied();
 }
@@ -142,19 +143,22 @@ export function workspace(
     return project.id;
   }
   function list(folderId?: string) {
-    if (!folderId)
+    if (!folderId) {
+      const available = index.folders.filter((f) => can(f.id));
+      if (!available.length)
+        return {
+          folders: [],
+          hint: "已连接，但尚未共享文件夹。请在 Yimo → 连接助手 → 工作空间展开目标文件夹，点击「分享给助手」或「添加助手」，选择当前连接并确认分享。无需更换密钥。",
+        };
       return {
-        folders: index.folders
-          .filter((f) => can(f.id))
-          .map((f) => ({
-            id: f.id,
-            name: f.name,
-            permission: can(f.id, true) ? "write" : "read",
-            ...(f.mounted && can("memory")
-              ? { memory_folder_id: "memory" }
-              : {}),
-          })),
+        folders: available.map((f) => ({
+          id: f.id,
+          name: f.name,
+          permission: can(f.id, true) ? "write" : "read",
+          ...(f.mounted && can("memory") ? { memory_folder_id: "memory" } : {}),
+        })),
       };
+    }
     folder(folderId);
     return {
       files: index.files

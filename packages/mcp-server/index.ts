@@ -1,4 +1,4 @@
-import {tools,type Run} from "../file-core";
+import {Denied,SyncRequired,tools,type Run} from "../file-core";
 import { projectOf, projectBody, themes } from "../memory-core/projects";
 import {
   initialRules,
@@ -25,13 +25,17 @@ async function respond(run: () => Promise<unknown>) {
     return {
       content: [{ type: "text" as const, text: JSON.stringify(await run()) }],
     };
-  } catch {
+  } catch (error) {
     return {
       isError: true,
       content: [
         {
           type: "text" as const,
-          text: "Operation failed. Check permissions, date, import quota or current version.",
+          text: error instanceof Denied
+            ? "操作不可用。请在 Yimo → 连接助手 → 工作空间检查目标文件夹是否已分享给当前助手、文件是否锁定。读取记忆需单独分享「我的记忆」。"
+            : error instanceof SyncRequired
+              ? "记忆尚未同步或存在冲突，请在 Yimo → 账号与授权 → Google Drive 检查同步状态。"
+              : "操作未完成。请先用 list_files 查看已共享文件夹，提交记忆需「我的记忆」可读写权限。若权限正确，请检查输入、导入额度或版本。",
         },
       ],
     };

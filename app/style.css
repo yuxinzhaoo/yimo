@@ -505,3 +505,13 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .identified { display:inline-block; color:#00665e; margin-left:10px; font-size:.88em; }
 .rename-connection { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .rename-connection input { max-width:100%; }
+
+.share-picker { min-width:0; border:1px solid var(--line); border-radius:16px; margin:18px 0; padding:16px; }
+.share-picker legend { font-weight:700; padding:0 6px; }
+.share-picker .share-row { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 0; }
+.share-picker .share-row label { display:flex; gap:10px; align-items:center; margin:0; overflow-wrap:anywhere; }
+.share-picker .share-row input[type=checkbox] { width:18px; height:18px; flex:none; accent-color:var(--teal); }
+.workspace select,.share-picker select { max-width:100%; min-width:0; }
+.workspace details details { border:0; padding:10px 0; }
+.workspace details details:last-child summary { font-size:.9em; color:var(--muted); }
+.workspace details form { margin-top:12px; }

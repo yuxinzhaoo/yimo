@@ -43,7 +43,13 @@ test("Shared project handoff, review, isolation and revocation", async () => {
   assert.equal(index.folders.length, 1);
   const folder_id = (await owner.approve(index.requests.shift()!))!;
   owner.folder(folder_id).mounted = true;
-  assert.deepEqual(await b("list_files", {}), { folders: [] });
+  const empty = (await b("list_files", {})) as {
+    folders: unknown[];
+    hint: string;
+  };
+  assert.deepEqual(empty.folders, []);
+  assert.match(empty.hint, /分享给助手/);
+  assert.ok(!JSON.stringify(empty).includes("Demo"));
   grants.push(
     { folder_id, client_id: "codex", permission: "write" },
     { folder_id, client_id: "claude", permission: "read" },
@@ -83,4 +89,46 @@ test("Shared project handoff, review, isolation and revocation", async () => {
   await assert.rejects(a("write_file", { ...edit, file_id: "memory" }), Denied);
   index.memory_locked = true;
   await assert.rejects(a("read_file", { file_id: "memory" }), Denied);
+});
+
+test("connection picker sends only checked folders in one request, never grants by default", async (t) => {
+  const { shareSelection } = await import("../apps/web/workspace-panel");
+  const calls: unknown[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, options: RequestInit) => {
+      calls.push(JSON.parse(String(options.body)));
+      return Response.json({ ok: true });
+    },
+  );
+  const db = {
+    auth: {
+      getSession: async () => ({ data: { session: { access_token: "mock" } } }),
+    },
+  } as unknown as Parameters<typeof shareSelection>[0];
+  const form = new FormData();
+  form.set("access-memory", "write");
+  await shareSelection(db, "client", form);
+  assert.equal(calls.length, 0);
+  form.append("share", "demo");
+  form.set("access-demo", "read");
+  await shareSelection(db, "client", form);
+  assert.deepEqual(calls, [
+    {
+      action: "share",
+      client: "client",
+      selections: [{ folder: "demo", permission: "read" }],
+    },
+  ]);
+  form.append("share", "memory");
+  await shareSelection(db, "client", form);
+  assert.deepEqual(calls[1], {
+    action: "share",
+    client: "client",
+    selections: [
+      { folder: "demo", permission: "read" },
+      { folder: "memory", permission: "write" },
+    ],
+  });
 });

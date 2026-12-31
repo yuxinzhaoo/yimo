@@ -1,6 +1,6 @@
 "use client";
 import { orderConnections } from "./connection-order";
-import { WorkspacePanel } from "./workspace-panel";
+import { WorkspacePanel, FolderPicker, shareSelection } from "./workspace-panel";
 import { DrivePanel,DriveSync } from "./drive-panel";
 import Brand from "./brand";
 import { projectOf, projectBody, repeatedConstraints, themes } from "../../packages/memory-core/projects";
@@ -130,6 +130,8 @@ async function assign(userId: string, id: string,nickname:string) {
 function Connections({ user }: { user: User | null }) {
   const [now,tick]=useState(Date.now);
   const [editing,rename]=useState<string|number>();
+  const [keyOpen,setKeyOpen]=useState(false);
+  const [shareWarning,warnShare]=useState("");
   const [issued, setIssued] = useState<{ token: string; client_id: string }>();
   const [items, setItems] = useState<Connection[]>([]);
   const [busy, lock] = useState(true);
@@ -222,6 +224,7 @@ function Connections({ user }: { user: User | null }) {
             <details
               className="key-panel"
               onToggle={(event) => {
+                setKeyOpen(event.currentTarget.open);
                 if (!event.currentTarget.open) setIssued(undefined);
               }}
             >
@@ -232,7 +235,7 @@ function Connections({ user }: { user: User | null }) {
               </p>
               {issued ? (
                 <div>
-                  <strong>密钥仅显示这一次</strong>
+                  <strong>密钥仅显示这一次</strong>{shareWarning&&<p role="alert">{shareWarning}</p>}
                   <p>
                     在助手的 MCP 设置中填写以下地址，选择 Bearer Token
                     并粘贴密钥。不要把密钥发到聊天或放入网址。
@@ -262,6 +265,9 @@ function Connections({ user }: { user: User | null }) {
                         },
                       );
                       if (error || !data?.token) throw Error();
+                      warnShare("");
+                      try {await shareSelection(db!,data.client_id,form)}
+                      catch {warnShare("密钥已创建，请在工作空间核对并补充共享权限。")}
                       setIssued(data);
                       await load();
                     });
@@ -290,9 +296,7 @@ function Connections({ user }: { user: User | null }) {
                     助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到
                     Yimo。
                   </p>
-                  <p>
-                    创建后，请在下方「工作空间」为该助手分配文件夹权限。仅自己可见的记录不会共享。
-                  </p>
+                  {keyOpen&&db&&<FolderPicker db={db}/>}
                   <button className="on" disabled={busy}>
                     创建访问密钥
                   </button>
@@ -304,15 +308,15 @@ function Connections({ user }: { user: User | null }) {
       )}
       <section>
         {!local && db && (
-          <WorkspacePanel db={db} agents={Array.from(groups.values()).flat()
+          <WorkspacePanel key={items.map(x=>x.id).join(",")} db={db} agents={Array.from(groups.values()).flat()
             .filter(item=>item.space)
-            .map(item=>({id:item.id,name:display(item),active:latest.has(item)}))}/>
+            .map(item=>({id:item.id,name:display(item),unified:item.space==="both",active:latest.has(item)}))}/>
         )}
         <h2>已连接的助手</h2>
         <p>
           {local
             ? "助手只能访问已授权的空间。"
-            : "同名助手按最近调用 Yimo 的时间排序。请在「工作空间」单独授权 Memory 或项目文件夹。"}
+            : "同名助手按最近调用 Yimo 的时间排序。在「工作空间」管理共享权限。"}
           已有对话可能保留先前读取的内容。
         </p>
         {Array.from(groups,([name,group])=><div key={name} className="connection-group">
@@ -352,7 +356,7 @@ function Connections({ user }: { user: User | null }) {
                 {item.space === "both"
                   ? "已连接 · 权限见工作空间"
                   : item.space
-                    ? local ? "仅" + spaces[item.space] + "权限" : "旧版连接 · 请重新连接后授权 Memory"
+                    ? local ? "仅" + spaces[item.space] + "权限" : "旧版连接 · 请重新连接后分享我的记忆"
                     : "请重新授权"}{" "}
                 {local&&" · "+String(item.id).slice(0,8)}
               </small>
@@ -672,7 +676,7 @@ function CloudGuide({ children }: { children?: React.ReactNode }) {
               </li>
               <li>
                 <strong>选择一种认证方式</strong>
-                <p>浏览器授权（OAuth） · 留空 Token 和 Headers，保存后登录 Yimo，核对账号并点击「允许访问」。</p>
+                <p>浏览器授权（OAuth） · 留空 Token 和 Headers，保存后登录 Yimo，核对账号、选择要共享的文件夹，再点击「允许访问」。</p>
                 {children ?? <p>无法打开授权页？请先登录 Yimo，再回到这里创建访问密钥（Token）。密钥只填在助手的安全设置中。</p>}
               </li>
               <li>连接成功后，把下面的消息发给助手。</li>
@@ -681,6 +685,7 @@ function CloudGuide({ children }: { children?: React.ReactNode }) {
           {!settings && (
             <p>把下方消息发给支持聊天连接的助手。Muse 提示时点击「Connect」。如果助手无法添加服务，请切换到「在 MCP 设置中添加」。不要把密钥发到聊天里。</p>
           )}
+          <p>{importing ? "导入记忆时，请将「我的记忆」设为「可读写」。" : "读取记忆时，分享「我的记忆」并选择「仅查看」即可。"} 已连接的助手可在下方工作空间调整权限。</p>
           <CopyBlock
             key={direction + String(settings)}
             value={settings ? task : message}
@@ -694,7 +699,7 @@ function CloudGuide({ children }: { children?: React.ReactNode }) {
           </details>}
           <p>{importing
             ? "助手只能整理它能访问的信息。提交后，请到 Yimo「记忆库」逐条确认，确认后才生效。"
-            : "这条消息只要求助手按需读取，不会把记忆永久导入助手。连接本身仍有读写权限。"}
+            : "这条消息只要求助手按需读取，不会把记忆永久导入助手。实际权限取决于你的共享设置。"}
           </p>
         </div>
       )}
@@ -702,6 +707,7 @@ function CloudGuide({ children }: { children?: React.ReactNode }) {
   );
 }
 export default function Yimo({ home = false }: { home?: boolean }) {
+  const pickerForm=useRef<HTMLFormElement>(null);
   const [connectionName,nameConnection]=useState("");
   const [pending, setPending] = useState("");
   function returnUrl() {
@@ -848,7 +854,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
             <small>{user.email}</small>
             <p>
               允许 {details.client.name}{" "}
-              连接你的账号。新连接默认没有文件夹权限。请在「连接助手 → 工作空间」选择允许访问的文件夹。
+              连接你的账号。你可以随时在工作空间调整共享权限。
             </p>
             <p>
               助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到
@@ -871,6 +877,11 @@ export default function Yimo({ home = false }: { home?: boolean }) {
               {details.scope === "email" ? "邮箱地址（email）" : details.scope}
             </details>
             <label>连接名称（可选）<input maxLength={48} value={connectionName} onChange={e=>nameConnection(e.target.value)} placeholder="例如 私人电脑、公司电脑"/></label>
+            <form ref={pickerForm} onSubmit={e=>e.preventDefault()}>
+              <fieldset disabled={authorizing} style={{border:0,padding:0,minWidth:0}}>
+                <FolderPicker key={details.client.id} db={db!} client={details.client.id}/>
+              </fieldset>
+            </form>
             <div className="consent-actions">
               {(["denyAuthorization", "approveAuthorization"] as const).map(
                 (op, i) => (
@@ -879,13 +890,18 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                     disabled={authorizing}
                     className={i ? "on" : ""}
                     onClick={async () => {
+                      const form=new FormData(pickerForm.current!);
                       setAuthorizing(true);
                       try {
                         const { data, error } = await db!.auth.oauth[op](aid, {
                           skipBrowserRedirect: true,
                         });
                         if (error || !data) throw error;
-                        if (i) await assign(user.id, details.client.id,connectionName);
+                        if (i) {
+                          await assign(user.id, details.client.id,connectionName);
+                          try {await shareSelection(db!,details.client.id,form)}
+                          catch {window.alert("连接已授权，请回到 Yimo 工作空间核对并补充共享权限。")}
+                        }
                         location.assign(data.redirect_url);
                       } catch {
                         notify("连接未完成，请在「连接助手」检查授权后重试。");

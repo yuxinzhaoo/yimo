@@ -14,6 +14,7 @@ import {
   workspace,
   requireAccess,
   Denied,
+  SyncRequired,
   name,
   type Grant,
   type Index,
@@ -29,6 +30,15 @@ import {
 } from "../../packages/storage/drive/migration";
 const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list") }),
+  z.object({
+    action: z.literal("share"),
+    client: z.string().min(1),
+    selections: z
+      .array(
+        z.object({ folder: z.string(), permission: z.enum(["read", "write"]) }),
+      )
+      .min(1),
+  }),
   z.object({
     action: z.enum(["migration_status", "migrate", "sync", "compare"]),
   }),
@@ -79,7 +89,9 @@ export function fileRunner(resolve: Resolve) {
     const { uid, cid } = await resolve();
     requireAccess(uid && cid);
     const result = await manage(uid, { action: "sync" }, { resolve, cid });
-    return z.object({ content: z.string(), version: z.string() }).parse(result);
+    const doc = z.object({ content: z.string(), version: z.string() }).safeParse(result);
+    if (!doc.success) throw new SyncRequired();
+    return doc.data;
   };
   const run: Run = async (method, args) => {
     if (method === "read_file" && args.file_id === "memory")
@@ -268,6 +280,7 @@ async function manage(
         case "resolve":
         case "migration_status":
         case "migrate": {
+          if (agent) engine.entry("memory");
           const previous = migration.state;
           const context = "memory:" + uid + ":" + root;
           let generation = migration.generation;
@@ -427,6 +440,28 @@ async function manage(
         case "create":
           await engine.createProject(a.name);
           break;
+        case "share": {
+          const c = await db
+            .from("agent_connections")
+            .select("space")
+            .eq("user_id", uid)
+            .eq("client_id", a.client)
+            .single();
+          requireAccess(c.data?.space === "both");
+          const rows = a.selections.map(({ folder, permission }) => {
+            engine.folder(folder);
+            return {
+              user_id: uid,
+              root_id: root,
+              client_id: a.client,
+              folder_id: folder,
+              permission,
+            };
+          });
+          const r = await db.from("folder_grants").insert(rows);
+          if (r.error) throw r.error;
+          break;
+        }
         case "grant": {
           engine.folder(a.folder);
           if (a.folder === "memory" && a.permission !== "none") {
