@@ -84,8 +84,14 @@ export async function migrate(io: MigrationIO, baseline?: Document) {
     const result = await io.write(doc.version, plan.content);
     if (result.conflict) return conflict;
     doc = await io.read();
-    if (doc.version !== result.version || doc.content !== plan.content)
-      return conflict;
+    if (doc.content !== plan.content) return conflict;
+    // Drive can advance metadata after upload. Confirm stable, identical
+    // bytes at the new version without issuing a second write.
+    if (doc.version !== result.version) {
+      const verified = await io.read();
+      if (verified.version !== doc.version || verified.content !== plan.content)
+        return conflict;
+    }
   }
   const final = snapshot(await io.source());
   if (final.status !== "ready" || final.content !== plan.content)

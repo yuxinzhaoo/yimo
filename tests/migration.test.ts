@@ -91,6 +91,30 @@ test("read-back mismatch never marks a migration successful", async () => {
     "conflict",
   );
 });
+test("post-upload revision drift requires stable identical bytes and never rewrites", async () => {
+  for (const changed of ["none", "version", "content"]) {
+    const io = fixture();
+    let reads = 0, writes = 0;
+    const result = await migrate({
+      ...io,
+      async read() {
+        const doc = await io.read();
+        if (++reads === 1) return doc;
+        return {
+          version: reads === 3 && changed === "version" ? "6" : "5",
+          content: reads === 3 && changed === "content" ? "external" : doc.content,
+        };
+      },
+      async write(v, content) {
+        writes++;
+        return io.write(v, content);
+      },
+    });
+    assert.equal(writes, 1);
+    assert.equal(result.status, changed === "none" ? "copied" : "conflict");
+    if (result.status === "copied") assert.equal(result.version, "5");
+  }
+});
 test("ongoing sync uses the sealed baseline and detects external edits", async () => {
   const base = { version: "1", content: "previous" };
   const io = fixture();
