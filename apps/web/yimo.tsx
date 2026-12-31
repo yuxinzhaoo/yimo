@@ -2,6 +2,7 @@
 import { orderConnections } from "./connection-order";
 import { WorkspacePanel, FolderPicker, shareSelection } from "./workspace-panel";
 import { DrivePanel,DriveSync } from "./drive-panel";
+import {MemoryDrag} from "./memory-drag";
 import Brand from "./brand";
 import { projectOf, projectBody, repeatedConstraints, themes } from "../../packages/memory-core/projects";
 import { sections, sectionFor } from "../../packages/memory-core/sections";
@@ -1080,6 +1081,7 @@ function Library({ user }: { user: User | null }) {
     if (saving) return;
     if (!edit) return;
     const id = edit.id;
+    if(deleting && form)return;
     const category = String(form?.get("category") || sectionFor(edit));
     const body = String(form?.get("content") || "").trim();
     if (form && !body) return warn("请填写记忆内容。");
@@ -1122,13 +1124,134 @@ function Library({ user }: { user: User | null }) {
     }
     set((old) => [...(form ? [item] : []), ...old.filter((x) => x.id !== id)]);
     setNotice(!form ? "已删除记忆" : !values.space ? "已保存，仅自己可见" : "已保存到「"+category+"」");
-    open(null);
+    closeEditor();
     revision.current++;
     warn("");
   }
+  const [deleting,setDeleting]=useState(false);
+  function closeEditor(){open(null);setDeleting(false);warn("")}
+  function begin(row:Partial<Memory>){
+    if(edit||saving)return;
+    setDeleting(false);warn("");setNotice("");open(row);
+  }
+  const editor=edit ? (
+            <form className="memory-editor" key={edit.id||"new"} onKeyDown={e=>{
+              if(e.key==="Escape"&&!saving){e.preventDefault();closeEditor()}
+              if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();e.currentTarget.requestSubmit()}
+            }} onSubmit={e => {e.preventDefault();void save(new FormData(e.currentTarget))}}>
+              <h2 id="editor-heading">{edit.id ? "编辑" : "添加"}记忆</h2>
+              <fieldset disabled={saving}>
+                <label>内容
+                  <textarea autoFocus name="content" required rows={3} maxLength={12000}
+                    placeholder="例如，我喜欢先看结论，再看具体步骤。" defaultValue={edit.content}/>
+                </label>
+                <label>标题（选填）
+                  <input name="title" maxLength={120} placeholder="例如，沟通方式"
+                    defaultValue={edit.title===sectionFor(edit)?"":edit.title}/>
+                </label>
+                {projectOf(edit.memory_key) ? <input type="hidden" name="category" value={edit.category}/> :
+                  <label>分类
+                    <select name="category" defaultValue={sectionFor(edit)}>
+                      {sections.map(name=><option key={name}>{name}</option>)}
+                    </select>
+                  </label>}
+                {local || !edit.space ? <label>可见范围
+                  <select name="space" defaultValue={edit.space || ""}>
+                    {!edit.space && <option value="">仅自己可见</option>}
+                    <option value="personal">{local?"个人助手":"共享到我的记忆"}</option>
+                    <option value="work">{local?"工作助手":"共享到我的记忆（工作记录）"}</option>
+                  </select>
+                </label> : <>
+                  <input type="hidden" name="space" value={edit.space}/>
+                  <small>有权访问「我的记忆」的助手可读取这条内容。</small>
+                </>}
+                <details><summary>高级设置</summary>
+              <label>
+                记忆类型
+                <select name="type" defaultValue={edit.id || edit.type ? classify(edit) : ""}>
+                  <option value="">按分类自动选择</option>
+                  {Object.entries(types).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                主题标签
+                <input
+                  name="tags"
+                  placeholder="用逗号分隔，最多 12 个"
+                  defaultValue={edit.tags?.join("，")}
+                />
+              </label>
+              <label>
+                新对话中的使用方式
+                <select
+                  name="core_override"
+                  defaultValue={edit.core_override ?? "auto"}
+                >
+                  <option value="auto">自动选择</option>
+                  <option value="pinned">优先加载（敏感内容除外）</option>
+                  <option value="excluded">仅按需查找</option>
+                </select>
+              </label>
+                </details>
+                {error && <p role="alert">{error}</p>}
+                <div className="bar">
+                  {deleting ? <>
+                    <small role="alert">{local?"永久删除这条记忆？":"删除后会阻止助手再次写入相同内容。确认删除？"}</small>
+                    <button type="button" onClick={()=>setDeleting(false)}>返回</button>
+                    <button type="button" className="delete-memory" onClick={()=>void save()}>确认删除</button>
+                  </> : <>
+                    {edit.id && <button className="delete-memory" type="button" onClick={()=>setDeleting(true)}>删除</button>}
+                    <button type="button" onClick={closeEditor}>取消</button>
+                    <button className="on">{saving?"处理中…":"保存"}</button>
+                  </>}
+                </div>
+              </fieldset>
+            </form>
+  ) : null;
+  const orderKey="yimo:profile-order:"+(user?.id??"local");
+  const [order,setOrder]=useState<string[]>([]);
+  useEffect(()=>{
+    try{
+      const stored=JSON.parse(localStorage.getItem(orderKey)||"[]");
+      if(Array.isArray(stored)&&stored.every(id=>typeof id==="string"))setOrder(stored);
+    }catch{}
+  },[orderKey]);
+  const ranks=new Map(order.map((id,index)=>[id,index]));
   const scoped = rows.filter(
     (r) => r.space === "personal" || r.space === "work",
   );
+  scoped.sort((a,b)=>(ranks.get(a.id)??-1)-(ranks.get(b.id)??-1));
+  async function move(row:Memory,category:string,before?:string){
+    if(edit||saving)return;
+    const list=scoped.filter(r=>r.id!==row.id&&!projectOf(r.memory_key));
+    const at=before?list.findIndex(r=>r.id===before):list.length;
+    if(at<0)return;
+    const ids=list.map(r=>r.id);
+    ids.splice(at,0,row.id);
+    warn("");setNotice("");
+    if(category!==sectionFor(row)){
+      setSaving(true);
+      try{
+        const core=local?localClient:memoryCore(postgres(db!));
+        const saved=await core.save({
+          id:local?Number(row.id):row.id,version:row.version,space:row.space,
+          title:row.title===sectionFor(row)?category:row.title,content:row.content,category,
+          type:classify(row),tags:row.tags??[],core_override:row.core_override??"auto",
+        });
+        revision.current++;
+        set(old=>old.map(r=>r.id===row.id?{...saved,id:row.id}:r));
+        setNotice("已移到「"+category+"」");
+      }catch{warn("移动失败，请刷新后核对最新版本。");return}
+      finally{setSaving(false)}
+    }
+    setOrder(ids);
+    try{localStorage.setItem(orderKey,JSON.stringify(ids))}
+    catch{warn("浏览器无法保存顺序，本次排序只在当前页面有效。")}
+  }
   const privateRows = rows.filter((r) => !r.space);
   return (
     <>
@@ -1145,7 +1268,7 @@ function Library({ user }: { user: User | null }) {
             <button
               key={t}
               className={i === tab ? "selected" : ""}
-              onClick={() => go(i)}
+              disabled={!!edit||saving} onClick={() => go(i)}
             >
               {t}
             </button>
@@ -1301,8 +1424,8 @@ function Library({ user }: { user: User | null }) {
             {privateRows.length > 0 && (
               <details>
                 <summary>未分配的旧记录（仅自己可见）</summary>
-                {privateRows.map((row) => (
-                  <button key={row.id} onClick={() => open(row)}>
+                {privateRows.map((row) => edit?.id===row.id ? editor : (
+                  <button key={row.id} disabled={!!edit} onClick={() => begin(row)}>
                     {row.title}
                   </button>
                 ))}
@@ -1333,7 +1456,7 @@ function Library({ user }: { user: User | null }) {
                 </p>
               </div>
               {notice && <p role="status" className="memory-notice">{notice}</p>}
-              <Profile rows={scoped} open={row=>{warn("");setNotice("");open(row)}} />
+              <Profile rows={scoped} open={begin} editor={editor} edit={edit} busy={saving} move={move}/>
               {!scoped.length && !reviews.length && <div className="empty-library">
                 <button onClick={() => go(1)}>从助手导入记忆 →</button>
               </div>}
@@ -1376,7 +1499,7 @@ function Library({ user }: { user: User | null }) {
                   </button>
                   <button
                     className="on"
-                    onClick={() => open({ ...original, ...proposal })}
+                    disabled={!!edit} onClick={() => begin({ ...original, ...proposal })}
                   >
                     审阅并保存
                   </button>
@@ -1385,86 +1508,6 @@ function Library({ user }: { user: User | null }) {
             })}
           </>
         )}
-        {edit && (
-          <dialog
-            ref={(el) => {
-              if (el && !el.open) el.showModal();
-            }}
-            aria-labelledby="editor-heading"
-            className="memory-editor"
-            onCancel={e => {if(saving)e.preventDefault();else open(null)}}
-          >
-            <form onSubmit={e => {e.preventDefault();void save(new FormData(e.currentTarget))}}>
-              <h2 id="editor-heading">{edit.id ? "编辑" : "添加"}记忆</h2>
-              <fieldset disabled={saving}>
-                <label>内容
-                  <textarea autoFocus name="content" required rows={4} maxLength={12000}
-                    placeholder="例如，我喜欢先看结论，再看具体步骤。" defaultValue={edit.content}/>
-                </label>
-                <label>标题（选填）
-                  <input name="title" maxLength={120} placeholder="例如，沟通方式"
-                    defaultValue={edit.title===sectionFor(edit)?"":edit.title}/>
-                </label>
-                {projectOf(edit.memory_key) ? <input type="hidden" name="category" value={edit.category}/> :
-                  <label>分类
-                    <select name="category" defaultValue={sectionFor(edit)}>
-                      {sections.map(name=><option key={name}>{name}</option>)}
-                    </select>
-                  </label>}
-                {local || !edit.space ? <label>可见范围
-                  <select name="space" defaultValue={edit.space || ""}>
-                    {!edit.space && <option value="">仅自己可见</option>}
-                    <option value="personal">{local?"个人助手":"共享到我的记忆"}</option>
-                    <option value="work">{local?"工作助手":"共享到我的记忆（工作记录）"}</option>
-                  </select>
-                </label> : <>
-                  <input type="hidden" name="space" value={edit.space}/>
-                  <small>有权访问「我的记忆」的助手可读取这条内容。</small>
-                </>}
-                <details><summary>高级设置</summary>
-              <label>
-                记忆类型
-                <select name="type" defaultValue={edit.id || edit.type ? classify(edit) : ""}>
-                  <option value="">按分类自动选择</option>
-                  {Object.entries(types).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                主题标签
-                <input
-                  name="tags"
-                  placeholder="用逗号分隔，最多 12 个"
-                  defaultValue={edit.tags?.join("，")}
-                />
-              </label>
-              <label>
-                新对话中的使用方式
-                <select
-                  name="core_override"
-                  defaultValue={edit.core_override ?? "auto"}
-                >
-                  <option value="auto">自动选择</option>
-                  <option value="pinned">优先加载（敏感内容除外）</option>
-                  <option value="excluded">仅按需查找</option>
-                </select>
-              </label>
-                </details>
-                {error && <p role="alert">{error}</p>}
-                <div className="bar">
-                  {edit.id && <button className="delete-memory" type="button" onClick={()=>{
-                    if(confirm(local?"永久删除这条记忆？":"删除后将保留正文指纹，阻止助手再次写入相同内容。确认删除？")) void save();
-                  }}>删除</button>}
-                  <button type="button" onClick={() => open(null)}>取消</button>
-                  <button className="on">{saving?"处理中…":"保存"}</button>
-                </div>
-              </fieldset>
-            </form>
-          </dialog>
-        )}
       </main>
     </>
   );
@@ -1472,8 +1515,12 @@ function Library({ user }: { user: User | null }) {
 
 function Profile({
   rows,
-  open,
+  open, edit, editor, busy, move,
 }: {
+  edit:Partial<Memory>|null;
+  editor:React.ReactNode;
+  busy:boolean;
+  move:(row:Memory, category:string,before?:string)=>void;
   rows: Memory[];
   open: (row: Partial<Memory>) => void;
 }) {
@@ -1511,18 +1558,22 @@ function Profile({
       {sections.map((heading) => {
         const entries = groups.get(heading) ?? [];
         return (
-          <div key={heading}>
+          <div key={heading} data-section={heading}>
             <dt>{heading}</dt>
             <dd>
-              {entries.map((row) => (
-                <button className="memory-line" key={row.id} onClick={() => open(row)}>
+              {entries.map(row=>edit?.id===row.id?editor:(
+                <article key={row.id} data-entry={row.id}>
+                <MemoryDrag disabled={busy||!!edit} label={row.title} move={(category,before)=>move(row,category,before)}/>
+                <button className="memory-line" disabled={busy||!!edit} onClick={() => open(row)}>
                   <span className="edit-mark">编辑</span>
                   {row.title !== heading && <strong>{row.title} · </strong>}
                   {row.content}
                 </button>
+                </article>
               ))}
-              <button className="add-memory" aria-label={"添加记忆到"+heading}
-                onClick={()=>open({space:"personal", category:heading})}>＋ 添加记忆</button>
+              {edit&&!edit.id&&edit.category===heading ? editor :
+              <button disabled={busy||!!edit} className="add-memory" aria-label={"添加记忆到"+heading}
+                onClick={()=>open({space:"personal", category:heading})}>＋ 添加记忆</button>}
             </dd>
           </div>
         );
@@ -1537,7 +1588,7 @@ function Profile({
             const matches = entries.filter(row => projectOf(row.memory_key)?.theme === theme);
             return matches.length ? <div key={theme}>
               <dt>{label}</dt>
-              <dd>{matches.map(row => <button key={row.id} onClick={() => open(row)}>
+              <dd>{matches.map(row => edit?.id===row.id ? editor : <button disabled={busy||!!edit} key={row.id} onClick={() => open(row)}>
                 {projectBody(slug, row.content)}
               </button>)}</dd>
             </div> : null;
