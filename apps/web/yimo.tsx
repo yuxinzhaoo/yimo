@@ -1,4 +1,7 @@
 "use client";
+import { orderConnections } from "./connection-order";
+import { WorkspacePanel } from "./workspace-panel";
+import { DrivePanel,DriveSync } from "./drive-panel";
 import Brand from "./brand";
 import { projectOf, projectBody, repeatedConstraints, themes } from "../../packages/memory-core/projects";
 import { sections, sectionFor } from "../../packages/memory-core/sections";
@@ -40,6 +43,8 @@ const tabs = ["记忆库", "连接助手", "设置"];
 type Space = "personal" | "work";
 type Access = Space | "both";
 type Connection = {
+  nickname?:string;
+  last_tool_at?:string;
   expires?: string;
   id: string | number;
   name: string;
@@ -92,19 +97,29 @@ function Roles({
   );
 }
 
-async function assign(userId: string, id: string) {
+function codeOf(item:Connection){return String(item.id).replace(/^key:/,"").slice(0,8)}
+function display(item:Connection){
+ return local?item.name:[item.name,item.nickname,codeOf(item)].filter(Boolean).join(" · ");
+}
+function usage(item:Connection,now:number){
+ if(!item.last_tool_at)return "暂无调用记录";
+ const date=new Date(item.last_tool_at);
+ return "最近调用 "+(now-date.getTime()<60000?"刚刚":date.toLocaleString("zh-CN",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}));
+}
+async function assign(userId: string, id: string,nickname:string) {
+  const label=nickname.trim()?{nickname:nickname.trim()}:{};
   const connections = () => db!.from("agent_connections");
   // Only new connections opt in by default. Preserve previous opt-outs and quotas.
   const { data, error } = await connections()
     .upsert(
-      { user_id: userId, client_id: id, allow_import: true, space: "both" },
+      { user_id: userId, client_id: id,...label, allow_import: true, space: "both" },
       { ignoreDuplicates: true },
     )
     .select("client_id");
   if (error) throw error;
   if (data.length) return;
   const updated = await connections()
-    .update({ space: "both" })
+    .update({ space: "both",...label })
     .eq("user_id", userId)
     .eq("client_id", id)
     .select("client_id")
@@ -113,6 +128,8 @@ async function assign(userId: string, id: string) {
 }
 
 function Connections({ user }: { user: User | null }) {
+  const [now,tick]=useState(Date.now);
+  const [editing,rename]=useState<string|number>();
   const [issued, setIssued] = useState<{ token: string; client_id: string }>();
   const [items, setItems] = useState<Connection[]>([]);
   const [busy, lock] = useState(true);
@@ -151,6 +168,7 @@ function Connections({ user }: { user: User | null }) {
         return {
           id: client.id,
           name: client.name,
+          nickname:row?.nickname,last_tool_at:row?.last_tool_at,
           expires: client.expires,
           space: row?.space,
           allowImport: row?.allow_import,
@@ -175,7 +193,26 @@ function Connections({ user }: { user: User | null }) {
   }
   useEffect(() => {
     void run(load);
+    if(local||!db)return;
+    let stopped=false,inFlight=false;
+    const poll=async()=>{
+      if(stopped||inFlight||document.hidden)return;
+      inFlight=true;
+      try{
+        const {data}=await db!.from("agent_connections").select("client_id,nickname,last_tool_at");
+        if(stopped||!data)return;
+        tick(Date.now());
+        setItems(old=>old.map(item=>{
+          const row=data.find(r=>r.client_id===item.id);
+          return row?{...item,nickname:row.nickname,last_tool_at:row.last_tool_at}:item;
+        }));
+      }finally{inFlight=false}
+    };
+    const timer=setInterval(poll,4000);
+    document.addEventListener("visibilitychange",poll);
+    return ()=>{stopped=true;clearInterval(timer);document.removeEventListener("visibilitychange",poll)};
   }, []);
+  const {groups,latest}=orderConnections(items);
   return (
     <>
       {!local && (
@@ -254,7 +291,7 @@ function Connections({ user }: { user: User | null }) {
                     Yimo。
                   </p>
                   <p>
-                    持有密钥的人可以读写全部共享记忆，并删除助手写入且未经你编辑的记忆。仅自己可见的记录不共享。
+                    创建后，请在下方「工作空间」为该助手分配文件夹权限。仅自己可见的记录不会共享。
                   </p>
                   <button className="on" disabled={busy}>
                     创建访问密钥
@@ -266,17 +303,40 @@ function Connections({ user }: { user: User | null }) {
         </section>
       )}
       <section>
+        {!local && db && (
+          <WorkspacePanel db={db} agents={Array.from(groups.values()).flat()
+            .filter(item=>item.space)
+            .map(item=>({id:item.id,name:display(item),active:latest.has(item)}))}/>
+        )}
         <h2>已连接的助手</h2>
         <p>
           {local
             ? "助手只能访问已授权的空间。"
-            : "新授权的助手共用一份记忆库。旧连接保留原有权限，如需访问全部共享记忆，请撤销后重新授权。"}
+            : "同名助手按最近调用 Yimo 的时间排序。请在「工作空间」单独授权 Memory 或项目文件夹。"}
           已有对话可能保留先前读取的内容。
         </p>
-        {items.map((item) => (
-          <div className="identity" key={item.id}>
+        {Array.from(groups,([name,group])=><div key={name} className="connection-group">
+          {!local&&group.length>1&&<h3>{name} · {group.length} 个独立连接</h3>}
+          {group.map((item) => (
+          <div id={"connection-"+item.id} className={"identity"+(latest.has(item)?" connection-hit":"")} key={item.id}>
             <div>
-              <strong>{item.name}</strong>
+              <strong>{item.nickname||item.name}</strong>
+              {!local&&<>
+                {latest.has(item)&&<strong className="identified">最近使用</strong>}
+                <div><small>{item.nickname?item.name+" · ":""}{item.expires?"密钥":"OAuth"} · {codeOf(item)} · {usage(item,now)}</small></div>
+                {item.space&&(editing===item.id?<form className="rename-connection" onSubmit={event=>{
+                  event.preventDefault();
+                  const nickname=String(new FormData(event.currentTarget).get("nickname")||"").trim();
+                  void run(async()=>{
+                    const {error}=await db!.from("agent_connections").update({nickname:nickname||null}).eq("client_id",String(item.id)).eq("user_id",user!.id).select("client_id").single();
+                    if(error)throw error;
+                    setItems(old=>old.map(i=>i.id===item.id?{...i,nickname}:i));rename(undefined);
+                  },"名称已保存。");
+                }}>
+                <input autoFocus name="nickname" aria-label="连接名称" maxLength={48} placeholder="例如 工作电脑" defaultValue={item.nickname||""}/>
+                <button disabled={busy}>保存</button><button type="button" onClick={()=>rename(undefined)}>取消</button>
+                </form>:<button disabled={busy} onClick={()=>rename(item.id)}>重命名</button>)}
+              </>}
               <br />
               <small>
                 {item.expires && (
@@ -290,11 +350,11 @@ function Connections({ user }: { user: User | null }) {
                   </>
                 )}
                 {item.space === "both"
-                  ? "全部共享记忆"
+                  ? "已连接 · 权限见工作空间"
                   : item.space
-                    ? "仅" + spaces[item.space] + "权限"
+                    ? local ? "仅" + spaces[item.space] + "权限" : "旧版连接 · 请重新连接后授权 Memory"
                     : "请重新授权"}{" "}
-                · {String(item.id).slice(0, 8)}
+                {local&&" · "+String(item.id).slice(0,8)}
               </small>
             </div>
             {item.space && (
@@ -421,7 +481,7 @@ function Connections({ user }: { user: User | null }) {
             <button
               disabled={busy}
               onClick={() => {
-                if (!confirm("撤销 " + item.name + " 的访问权限？")) return;
+                if (!confirm("撤销 " + display(item) + " 的访问权限？")) return;
                 void run(async () => {
                   if (local)
                     return localChange({ action: "remove", id: item.id });
@@ -446,7 +506,7 @@ function Connections({ user }: { user: User | null }) {
               {item.expires ? "撤销密钥" : "撤销授权"}
             </button>
           </div>
-        ))}
+        ))}</div>)}
         {!items.length && !busy && !message && <p>暂无连接</p>}
         <p role="status">{busy ? "正在处理…" : message}</p>
         <button disabled={busy} onClick={() => run(load)}>
@@ -642,6 +702,7 @@ function CloudGuide({ children }: { children?: React.ReactNode }) {
   );
 }
 export default function Yimo({ home = false }: { home?: boolean }) {
+  const [connectionName,nameConnection]=useState("");
   const [pending, setPending] = useState("");
   function returnUrl() {
     const target = new URL(home ? "/" : location.pathname, location.origin);
@@ -783,18 +844,18 @@ export default function Yimo({ home = false }: { home?: boolean }) {
         <Brand />
         {details && details.user.id === user?.id ? (
           <>
-            <h2>{details.client.name} 请求访问你的记忆库</h2>
+            <h2>{details.client.name} 请求连接 Yimo</h2>
             <small>{user.email}</small>
             <p>
               允许 {details.client.name}{" "}
-              读取和更新你的全部共享记忆，包括生活和工作内容。仅自己可见的记录不会共享。
+              连接你的账号。新连接默认没有文件夹权限。请在「连接助手 → 工作空间」选择允许访问的文件夹。
             </p>
             <p>
               助手可以整理它已了解的关于你的信息。你逐条确认后，这些信息才会保存到
               Yimo。
             </p>
             <p>
-              助手可以删除由助手写入、未经你编辑的记忆。
+              记忆的新增、修改和删除均须你确认。
               {details.scope === "email" && "它还会获得你的邮箱地址。"}
               你可以随时在「连接助手」中关闭导入或撤销授权。
             </p>
@@ -802,13 +863,14 @@ export default function Yimo({ home = false }: { home?: boolean }) {
             <details>
               <summary>查看授权详情</summary>
               <p>
-                助手可以删除其他助手写入的条目。手动编辑过的条目只能由你修改或删除。
+                拥有读写权限的助手可修改普通项目文件或将其移入回收站。修改 README.md 需要你确认。
               </p>
               授权后返回以下地址
               <pre>{details.redirect_uri}</pre>
               请求的账号权限：
               {details.scope === "email" ? "邮箱地址（email）" : details.scope}
             </details>
+            <label>连接名称（可选）<input maxLength={48} value={connectionName} onChange={e=>nameConnection(e.target.value)} placeholder="例如 私人电脑、公司电脑"/></label>
             <div className="consent-actions">
               {(["denyAuthorization", "approveAuthorization"] as const).map(
                 (op, i) => (
@@ -823,7 +885,7 @@ export default function Yimo({ home = false }: { home?: boolean }) {
                           skipBrowserRedirect: true,
                         });
                         if (error || !data) throw error;
-                        if (i) await assign(user.id, details.client.id);
+                        if (i) await assign(user.id, details.client.id,connectionName);
                         location.assign(data.redirect_url);
                       } catch {
                         notify("连接未完成，请在「连接助手」检查授权后重试。");
@@ -948,7 +1010,7 @@ function Library({ user }: { user: User | null }) {
   const [reload, refreshNow] = useState(0);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [rows, set] = useState<Memory[]>([]),
-    [tab, go] = useState(0),
+    [tab, go] = useState(() => typeof window !== "undefined" && new URLSearchParams(location.search).has("drive") ? 2 : 0),
     [edit, open] = useState<Partial<Memory> | null>(null),
     [error, warn] = useState("");
   useEffect(() => {
@@ -968,7 +1030,7 @@ function Library({ user }: { user: User | null }) {
           const drafts = await db
             .from("fact_reviews")
             .select(
-              "id,space,title,content,sensitive,original,client_id,memory_key,operation,portable,tags,category",
+              "id,space,title,content,sensitive,original,deletion,client_id,memory_key,operation,portable,tags,category",
             )
             .order("sensitive")
             .order("created_at");
@@ -1077,6 +1139,7 @@ function Library({ user }: { user: User | null }) {
           )}
         </nav>
       </header>
+      {!local && db && tab!==2 && <DriveSync db={db} revision={rows.map(row=>row.id+"."+row.version).join(",")}/>}
       {user && (
         <dialog
           className="logout"
@@ -1119,6 +1182,7 @@ function Library({ user }: { user: User | null }) {
             <h2>{local ? "本地设置" : "账号与授权"}</h2>
             {user ? (
               <>
+                {!local && db && <DrivePanel db={db} />}
                 <div className="profile">
                   {portrait}
                   <div>
@@ -1503,6 +1567,7 @@ type FactReview = Pick<Memory, "id" | "title" | "content"> & {
   sensitive: boolean;
   client_id: string;
   memory_key?: string | null;
+  deletion?: boolean;
   operation?: string;
   portable?: boolean;
   category: string;
@@ -1533,7 +1598,7 @@ function FactQueue({
     try {
       const decision = {
         review_id: item.id,
-        decision: keep
+        decision: item.deletion ? (keep ? "delete" : "reject") : keep
           ? personal.includes(item.id)
             ? "personal"
             : "keep"
@@ -1544,8 +1609,13 @@ function FactQueue({
       };
       if (local) await localClient.decide(decision);
       else {
-        const result = await db!.rpc("decide_fact", decision);
-        if (result.error) throw result.error;
+        const session=(await db!.auth.getSession()).data.session;
+        if(!session)throw Error("Login required");
+        const result=await fetch("/api/drive/decide",{
+          method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},
+          body:JSON.stringify(decision)
+        });
+        if(!result.ok)throw Error("Decision failed");
       }
       if (editing === item.id) edit("");
       onDone(item.id);
@@ -1604,6 +1674,11 @@ function FactQueue({
                   .join(" · ")}
               </label>
             )}
+            {item.deletion ? <>
+              <p>助手申请删除这条记忆，确认后才会移除。</p><p>{item.content}</p>
+              <button disabled={busy} onClick={()=>decide(item,original,false)}>保留记忆</button>
+              <button disabled={busy||!original} onClick={()=>decide(item,original,true)}>确认删除</button>
+            </> : <>
             {original && <p>原记录：{original.content}</p>}
             {editing === item.id ? (
               <textarea
@@ -1645,7 +1720,7 @@ function FactQueue({
               }}
             >
               {editing === item.id ? "取消修改" : "修改"}
-            </button>
+            </button></>}
           </article>
         );
       })}

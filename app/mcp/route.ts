@@ -1,3 +1,4 @@
+import { fileRunner } from "../../apps/cloud/workspace";
 import { withCors } from "../../apps/cloud/cors";
 import { keyClient } from "../../apps/cloud/key-client";
 import { createClient } from "@supabase/supabase-js";
@@ -33,7 +34,7 @@ async function dispatch(req: Request) {
     if (!(await access.valid().catch(() => false))) return denied();
     if (req.method === "GET")
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
-    return handle(req, client, access);
+    return handle(req, client, access, fileRunner(access.identity));
   }
   const db = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -59,7 +60,15 @@ async function dispatch(req: Request) {
       { error: "请在 Yimo 的「连接助手」中分配角色" },
       { status: 403 },
     );
-  return handle(req, db);
+  return handle(
+    req,
+    db,
+    undefined,
+    fileRunner(async () => ({
+      uid: claims.sub,
+      cid: String(claims.client_id),
+    })),
+  );
 }
 
 export const GET = withCors("mcp", dispatch);

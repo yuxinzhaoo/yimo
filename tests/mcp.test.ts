@@ -42,12 +42,16 @@ test("MCP tools/list over HTTP", async () => {
     [
       "get_context",
       "recall",
-      "get_memory",
       "remember",
       "update_memory",
       "forget",
       "get_onboarding",
       "import_memories",
+      "identify_connection",
+      "list_files",
+      "read_file",
+      "write_file",
+      "trash_file",
     ],
   );
 });
@@ -120,5 +124,40 @@ test("cloud onboarding and pending edits through MCP", async () => {
       })
     ).status,
     "pending_approval",
+  );
+});
+
+test("identify_connection only marks the calling connection and does not query memories", async () => {
+  const calls: string[] = [];
+  const db = createClient("http://localhost:54321", "mock", {
+    global: {
+      fetch: async (url, init) => {
+        calls.push(String(url).split("/").pop()!);
+        assert.deepEqual(JSON.parse(String(init?.body)), { identify: true });
+        return Response.json({ connection_code: "abc12345" });
+      },
+    },
+  });
+  const response = await handle(
+    new Request("http://localhost/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "identify_connection", arguments: {} },
+      }),
+    }),
+    db,
+  );
+  const out = await response.json();
+  assert.deepEqual(calls, ["touch_connection"]);
+  assert.equal(
+    JSON.parse(out.result.content[0].text).connection_code,
+    "abc12345",
   );
 });

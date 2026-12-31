@@ -48,6 +48,14 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
     const create = () => q("select create_assistant_key('Dot',30,false) v");
     const k = await create(),
       other = await create();
+    await db.exec(`reset role;
+    insert into drive_connections(user_id,sealed_connection) values ('${a}','fixture');
+    insert into workspace_index(user_id,root_id) values ('${a}','root');`);
+    const grantMemory = async () =>
+      db.exec(`reset role;
+      insert into folder_grants select user_id,client_id,'root','memory','write' from agent_connections;
+      set role anon;`);
+    await owner(a);
     assert.match(k.token, /^yimo_sk_[a-f0-9]{64}$/);
     await assert.rejects(q("select digest v from assistant_keys"));
     await owner(b);
@@ -68,6 +76,43 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
         JSON.stringify(payload),
       ]);
     assert.equal(await rpc(k.token + "x", "check"), null);
+    assert.equal(await rpc(k.token, "read"), null);
+    const identify = async (secret: string) =>
+      q("select touch_connection(true,$1) v", [secret]);
+    assert.equal(await identify(k.token + "x"), null);
+    assert.equal(
+      (await identify(k.token)).connection_code,
+      k.client_id.slice(4, 12),
+    );
+    await owner(a);
+    assert.equal(
+      await q(
+        "select count(*)::int v from agent_connections where identified_at is not null",
+      ),
+      1,
+    );
+    await db.query(
+      "update agent_connections set nickname='Desk' where client_id=$1",
+      [k.client_id],
+    );
+    await anon();
+    assert.equal((await identify(k.token)).nickname, "Desk");
+    await grantMemory();
+    await assert.rejects(q("select * from folder_grants"));
+    await db.exec(
+      "reset role; update folder_grants set permission='read'; set role anon",
+    );
+    assert.equal((await rpc(k.token, "read")).length, 1);
+    assert.equal(await rpc(k.token, "remove", {}), null);
+    await db.exec(
+      "reset role; update workspace_index set memory_locked=true; set role anon",
+    );
+    assert.equal(await rpc(k.token, "read"), null);
+    await db.exec(
+      "reset role; update workspace_index set memory_locked=false; delete from folder_grants; set role anon",
+    );
+    assert.equal(await rpc(k.token, "read"), null);
+    await grantMemory();
     assert.equal((await rpc(k.token, "status")).import_allowed, false);
     await assert.rejects(
       rpc(k.token, "migration", { entries: [{ title: "A", content: "test" }] }),
@@ -76,8 +121,8 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
     const [manual] = await rpc(k.token, "read");
     assert.equal(manual.title, "shared");
     assert.equal(
-      await rpc(k.token, "remove", { id: manual.id, version: 1 }),
-      null,
+      (await rpc(k.token, "remove", { id: manual.id, version: 1 })).status,
+      "pending_approval",
     );
     assert.equal(
       (
@@ -86,10 +131,26 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
           content: "use short lists",
         })
       ).status,
-      "saved",
+      "pending_approval",
     );
+    assert.equal((await rpc(k.token, "read")).length, 1);
+    await owner(a);
+    await q(
+      "select decide_fact(id,'reject',null,original,expected) v from fact_reviews where deletion",
+    );
+    await q(
+      "select decide_fact(id,'keep',null,original,expected) v from fact_reviews where title='method'",
+    );
+    await anon();
     const client = {
       rpc: async (name: string, p: any) => {
+        if (name === "touch_connection")
+          return {
+            data: await q("select touch_connection($1,$2) v", [
+              p.identify,
+              p.secret,
+            ]),
+          };
         assert.equal(name, "assistant_key_call");
         return { data: await rpc(p.secret, p.action, p.payload) };
       },
@@ -113,13 +174,28 @@ create function auth.uid() returns uuid language sql as $$ select (auth.jwt()->>
       access,
     );
     const [row] = JSON.parse((await response.json()).result.content[0].text);
-    assert.equal(row.source, "MCP");
+    assert.equal(row.source, "Yimo");
     assert.equal(
       (await rpc(k.token, "remove", { id: row.id, version: 1 })).id,
       row.id,
     );
+    assert.equal((await rpc(k.token, "read")).length, 2);
+    await owner(a);
     assert.equal(
-      (await rpc(k.token, "capture", {title: "method", content: "use short lists"})).status,
+      await q(
+        "select decide_fact(id,'delete',null,original,expected) v from fact_reviews where deletion",
+      ),
+      "deleted",
+    );
+    await anon();
+    assert.equal((await rpc(k.token, "read")).length, 1);
+    assert.equal(
+      (
+        await rpc(k.token, "capture", {
+          title: "method",
+          content: "use short lists",
+        })
+      ).status,
       "blocked",
     );
     await owner(a);

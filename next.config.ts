@@ -4,6 +4,7 @@ const config: NextConfig = {
   env: { NEXT_PUBLIC_YIMO_MODE: local ? "local" : "cloud" },
   ...(local ? { output: "standalone" as const, distDir: ".next-local" } : {}),
   devIndicators: false,
+  logging: { incomingRequests: { ignore: [/\/api\/drive\/callback/] } },
   async headers() {
     return [
       {

@@ -16,19 +16,49 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
       .filter((f) => f.endsWith(".sql"))
       .sort())
       await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
+    // Seed explicit memory grants for the legacy memory behavior tests.
+    await db.exec(`insert into drive_connections(user_id,sealed_connection) values ('${uid}','fixture');
+    insert into workspace_index(user_id,root_id) values ('${uid}','root');
+    create function fixture_grant() returns trigger language plpgsql security definer as $$
+    begin insert into folder_grants values(new.user_id,new.client_id,'root','memory','write'); return new; end $$;
+    create trigger fixture_grant after insert on agent_connections for each row execute function fixture_grant();`);
     const owner = `set test.jwt='{}'`,
       agent = `set test.jwt='{"client_id":"Muse"}'`;
     await db.exec(`set role authenticated; set test.uid='${uid}'; ${owner};
  insert into agent_connections(client_id,space,allow_import) values('Muse','both',true); ${agent}`);
     const query = async (sql: string, args: unknown[] = []) =>
       (await db.query<{ v: unknown }>(sql, args)).rows[0]?.v;
-    assert.equal(await query("select public.is_sensitive_fact('【demo】健康管理软件支持收入分类') v"), false);
-    assert.equal(await query("select public.is_sensitive_fact('【demo】收入分类，用户月收入5000元') v"), true);
+    assert.equal(
+      await query(
+        "select public.is_sensitive_fact('【demo】健康管理软件支持收入分类') v",
+      ),
+      false,
+    );
+    assert.equal(
+      await query(
+        "select public.is_sensitive_fact('【demo】收入分类，用户月收入5000元') v",
+      ),
+      true,
+    );
     const batch = (space: string, entries: unknown[]) =>
       query("select import_memories($1,$2) v", [
         space,
         JSON.stringify(entries),
       ]);
+    assert.equal(await query("select touch_connection(false) v"), true);
+    await db.exec(owner);
+    assert.equal(await query("select touch_connection(true) v"), null);
+    assert.equal(
+      await query(
+        "select last_tool_at is not null and identified_at is null v from agent_connections where client_id='Muse'",
+      ),
+      true,
+    );
+    await db.exec(agent);
+    assert.equal(
+      await query("select touch_connection(true)->>'connection_code' v"),
+      "Muse",
+    );
     const capture = (entry: unknown) =>
       query("select capture_fact($1) v", [JSON.stringify(entry)]);
     const fact = {
@@ -98,7 +128,7 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
     });
     assert.deepEqual(
       await capture({ ...fact, title: "语言", content: "使用中文" }),
-      { status: "saved" },
+      { status: "pending_approval" },
     );
     assert.deepEqual(
       await capture({ ...fact, title: "健康", content: "检查情况" }),
@@ -108,6 +138,18 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
       await capture({ ...fact, title: "凭据", content: "API_KEY=placeholder" }),
       { status: "blocked" },
     );
+    const accept = async (title: string) => {
+      await db.exec(owner);
+      assert.equal(
+        await query(
+          "select decide_fact(id,'keep',null,original,expected) v from fact_reviews where title=$1",
+          [title],
+        ),
+        "kept",
+      );
+      await db.exec(agent);
+    };
+    await accept("语言");
     const existing = (
       await db.query<{ id: string; version: number }>(
         "select id,version from memories where title='语言'",
@@ -127,6 +169,32 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
       "使用英语",
     );
     await db.exec(agent);
+    assert.deepEqual(
+      await query(
+        "select request_forget(id,version) v from memories where title='语言'",
+      ),
+      { status: "pending_approval", id: existing.id },
+    );
+    await db.exec("delete from memories where title='语言'");
+    assert.equal(
+      await query("select content v from memories where title='语言'"),
+      "使用英语",
+    );
+    await db.exec(owner);
+    await db.exec("update memories set content='新版英语' where title='语言'");
+    await assert.rejects(
+      query(
+        "select decide_fact(id,'delete',null,original,expected) v from fact_reviews where deletion",
+      ),
+    );
+    assert.equal(
+      await query("select content v from memories where title='语言'"),
+      "新版英语",
+    );
+    await query(
+      "select decide_fact(id,'reject',null,original,expected) v from fact_reviews where deletion",
+    );
+    await db.exec(agent);
     assert.equal(
       await query("select count(*) v from recall_facts('',null,10)"),
       0,
@@ -141,7 +209,7 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
     );
     assert.equal(
       await query("select content v from recall_facts('语言','work',10)"),
-      "使用英语",
+      "新版英语",
     );
     const state = {
       ...fact,
@@ -151,8 +219,9 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
     };
     await assert.rejects(capture(state));
     assert.deepEqual(await capture({ ...state, as_of: "2026-12-26" }), {
-      status: "saved",
+      status: "pending_approval",
     });
+    await accept("Yimo 进展");
     assert.equal(
       await query("select content v from recall_facts('Yimo 进展','work',1)"),
       "截至 2026-12-26，正在测试 Muse",
@@ -169,7 +238,8 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
       content: "正在测试 Today",
       as_of: "2026-12-27",
     };
-    assert.deepEqual(await capture(next), { status: "updated" });
+    assert.deepEqual(await capture(next), { status: "pending_approval" });
+    await accept("Yimo 进展");
     await assert.rejects(capture(next));
     assert.equal(
       await query("select version v from memories where title='Yimo 进展'"),
@@ -232,7 +302,7 @@ test("first impressions: combined cap, owner-only review, ongoing capture and co
         memory_key: "other.goal",
         content: "项目二",
       }),
-      { status: "saved" },
+      { status: "pending_approval" },
     );
     assert.deepEqual(
       await capture({

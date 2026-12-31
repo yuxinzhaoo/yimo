@@ -38,6 +38,15 @@ export function keyClient(db: SupabaseClient, secret: string) {
   return {
     store,
     operations,
+    activity: async (identify: boolean) => {
+      const { data, error } = await db.rpc("touch_connection", {
+        identify,
+        secret,
+      });
+      if (error || !data) throw Error("Unknown connection");
+      return data;
+    },
+    identity: async () => call("workspace_identity"),
     valid: async () => (await call("check")) === true,
   };
 }

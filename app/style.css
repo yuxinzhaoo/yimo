@@ -492,3 +492,16 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .key-panel pre { overflow-wrap: anywhere; user-select: all; }
 .key-panel [role=status]:empty { display: none; }
 .project-memory { margin: 16px 6%; overflow-wrap: anywhere; }
+.workspace { overflow-wrap: anywhere; }
+.workspace fieldset { border: 0; min-width: 0; padding: 0; }
+.workspace form, .workspace label { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.workspace label select { margin-left: auto; }
+.workspace details, .workspace article { padding: 14px 0; border-top: 1px solid var(--line); }
+.workspace input[type=checkbox] { width: auto; accent-color: var(--teal); }
+.workspace pre { white-space: pre-wrap; max-height: 20rem; overflow: auto; }
+.connection-group { margin-top:22px; overflow-wrap:anywhere; }
+.connection-group .identity > div { min-width:0; }
+.identity.connection-hit,.workspace label.connection-hit { background:#e4f7ed; border-radius:14px; box-shadow:inset 4px 0 var(--teal); padding:14px; }
+.identified { display:inline-block; color:#00665e; margin-left:10px; font-size:.88em; }
+.rename-connection { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.rename-connection input { max-width:100%; }

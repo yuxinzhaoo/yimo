@@ -1,3 +1,4 @@
+import {tools,type Run} from "../file-core";
 import { projectOf, projectBody, themes } from "../memory-core/projects";
 import {
   initialRules,
@@ -19,7 +20,7 @@ import {
   sensitiveText,
 } from "../memory-core/engine";
 
-async function result(run: () => Promise<unknown>) {
+async function respond(run: () => Promise<unknown>) {
   try {
     return {
       content: [{ type: "text" as const, text: JSON.stringify(await run()) }],
@@ -86,16 +87,22 @@ export function createServer(
   store: Pick<Store, "read" | "byId" | "remove">,
   local: boolean,
   operations: AgentOperations,
+  files?:Run,
+  activity?: (identify:boolean)=>Promise<unknown>,
 ) {
+  const result = (run:()=>Promise<unknown>)=>respond(async()=>{
+    const [value]=await Promise.all([run(),activity?.(false).catch(()=>undefined)]);
+    return value;
+  });
   const server = new McpServer(
     { name: "Yimo", version: "2.2.0" },
     {
-      instructions: [
+      instructions: local ? [
         sharedRules,
         initialRules,
         migrationRules,
         ongoingRules,
-      ].join("\n"),
+      ].join("\n") : "先列出获授权的文件夹，阅读目标文件夹的 README.md 后再工作，不得超出用户授权。",
     },
   );
   const space = z.enum(["personal", "work"]);
@@ -137,7 +144,7 @@ export function createServer(
         ).slice(0, input.limit);
       }),
   );
-  server.registerTool(
+  if(local) server.registerTool(
     "get_memory",
     {
       description:
@@ -155,7 +162,7 @@ export function createServer(
     "remember",
     {
       description:
-        "After recall, add a genuinely new atomic fact. Reuse existing scoped keys.",
+        local ? "After recall, add a genuinely new atomic fact. Reuse existing scoped keys." : "After recall, propose one new fact for owner approval.",
       inputSchema: {
         ...factFields,
         space: space.optional(),
@@ -191,7 +198,7 @@ export function createServer(
   server.registerTool(
     "forget",
     {
-      description: "Delete only on explicit user request.",
+      description: local ? "Delete only on explicit user request." : "Request deletion for owner approval. Only on explicit user request.",
       inputSchema: key,
     },
     (input) => result(() => store.remove(input)),
@@ -238,5 +245,27 @@ export function createServer(
         return operations.importBatch(input.space, input.memories.map(prepare));
       }),
   );
+  if(!local){
+    server.registerTool("identify_connection",{
+      description:"识别当前 Yimo 连接并在连接助手页高亮编号，不读取记忆。",
+      inputSchema:{},
+    },()=>respond(async()=>{
+      if(!activity)throw Error();
+      return activity(true);
+    }));
+    const descriptions={
+      list_files:"列出获授权的文件夹，传 folder_id 列出文件。",
+      read_file:"读取文本及版本。工作前先读 README.md。",
+      write_file:"创建传 folder_id、name、content；更新传 file_id、version、content。申请项目传 request_folder=true 和 name。README 须审核。",
+      trash_file:"凭当前版本移入回收站。"
+    };
+    for(const method of Object.keys(tools) as (keyof typeof tools)[]){
+      server.registerTool(method,{description:descriptions[method],inputSchema:tools[method] as z.ZodRawShape},
+        async input=>result(async()=>{
+          if(!files) throw Error();
+          return files(method,input as Record<string,unknown>);
+        }));
+    }
+  }
   return server;
 }
