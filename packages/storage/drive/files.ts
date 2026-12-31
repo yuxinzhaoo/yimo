@@ -115,21 +115,28 @@ export function driveFiles(
       return id;
     },
     async read(parent, e, cached) {
-      const f = await meta(parent, e);
+      let f = await meta(parent, e);
       if (cached && cached.version === f.version)
         return { version: f.version, content: cached.content };
-      const content = await (
-        await api(base + "/" + e.drive + "?alt=media")
-      ).text();
-      if ((await get(e.drive)).version !== f.version) throw new Changed();
-      return {
-        content,
-        version: f.version,
-        ownerEdit:
-          f.ownedByMe === true &&
-          f.lastModifyingUser?.me === true &&
-          f.shared === false,
-      };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const content = await (
+          await api(base + "/" + e.drive + "?alt=media")
+        ).text();
+        if ((await get(e.drive)).version === f.version)
+          return {
+            content,
+            version: f.version,
+            ownerEdit:
+              f.ownedByMe === true &&
+              f.lastModifyingUser?.me === true &&
+              f.shared === false,
+          };
+        if (attempt === 0) {
+          await check();
+          f = await meta(parent, e);
+        }
+      }
+      throw new Changed();
     },
     async write(parent, e, expected, text) {
       const f = await meta(parent, e);

@@ -163,6 +163,7 @@ test("service cache checks lease and row versions, excludes private data and rol
 test("cache hit verifies Drive metadata, changed file fetches its actual bytes", async (t) => {
   const { driveFiles } = await import("../packages/storage/drive/files");
   let version = "1",
+    changes = 0,
     downloads = 0;
   t.mock.method(globalThis, "fetch", async (input: string) => {
     const url = new URL(input);
@@ -177,6 +178,11 @@ test("cache hit verifies Drive metadata, changed file fetches its actual bytes",
       });
     if (url.searchParams.has("alt")) {
       downloads++;
+      if (changes > 0) {
+        changes--;
+        version = String(Number(version) + 1);
+        return new Response("unstable");
+      }
       return new Response("updated");
     }
     return Response.json({
@@ -206,4 +212,11 @@ test("cache hit verifies Drive metadata, changed file fetches its actual bytes",
     ownerEdit: true,
   });
   assert.equal(downloads, 1);
+  changes = 1;
+  const stable = await api.read("folder", file);
+  assert.equal(stable.content, "updated");
+  assert.equal(stable.version, "3");
+  changes = 2;
+  await assert.rejects(api.read("folder", file));
+  assert.equal(downloads, 5);
 });
