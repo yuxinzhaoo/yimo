@@ -2,7 +2,7 @@
 import { orderConnections } from "./connection-order";
 import { WorkspacePanel, FolderPicker, shareSelection } from "./workspace-panel";
 import { DrivePanel,DriveSync } from "./drive-panel";
-import {MemoryText} from "./memory-text";
+import {MemoryText,NewMemoryLine} from "./memory-text";
 import {MemoryDrag} from "./memory-drag";
 import Brand from "./brand";
 import { projectOf, projectBody, repeatedConstraints, themes } from "../../packages/memory-core/projects";
@@ -1123,6 +1123,11 @@ function Library({ user }: { user: User | null }) {
         setSaving(false);
       }
     }
+    if (!id && form && !edit.content) {
+      const ids = [...scoped.map(row => row.id), item.id];
+      setOrder(ids);
+      try { localStorage.setItem(orderKey, JSON.stringify(ids)); } catch {}
+    }
     set((old) => [...(form ? [item] : []), ...old.filter((x) => x.id !== id)]);
     setNotice(!form ? "已删除记忆" : !values.space ? "已保存，仅自己可见" : "已保存到「"+category+"」");
     closeEditor();
@@ -1135,7 +1140,16 @@ function Library({ user }: { user: User | null }) {
     if(edit||saving)return;
     setDeleting(false);warn("");setNotice("");open(row);
   }
-  const editor=edit ? (
+  const editor=edit && !edit.id && !edit.content ? (
+    <NewMemoryLine heading={sectionFor(edit)} busy={saving} error={error}
+      cancel={closeEditor} submit={content=>{
+        const form=new FormData();
+        form.set("content",content);
+        form.set("space",edit.space??"personal");
+        form.set("category",sectionFor(edit));
+        void save(form);
+      }}/>
+  ) : edit ? (
             <form className="memory-editor" key={edit.id||"new"} onKeyDown={e=>{
               if(e.key==="Escape"&&!saving){e.preventDefault();closeEditor()}
               if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)){e.preventDefault();e.currentTarget.requestSubmit()}

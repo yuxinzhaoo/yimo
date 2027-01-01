@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type TextRow = { title: string; content: string; version: number };
 export function MemoryText<T extends TextRow>({
@@ -146,6 +146,57 @@ export function MemoryText<T extends TextRow>({
         </button>
       )}
       {error && <small role="alert">{error}</small>}
+    </div>
+  );
+}
+
+export function NewMemoryLine({
+  heading,
+  busy,
+  error,
+  cancel,
+  submit,
+}: {
+  heading: string;
+  busy: boolean;
+  error: string;
+  cancel: () => void;
+  submit: (content: string) => void;
+}) {
+  const field = useRef<HTMLSpanElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+  return (
+    <div className="memory-text new-memory">
+      <span
+        ref={field}
+        role="textbox"
+        aria-label={"在" + heading + "添加记忆"}
+        aria-multiline="true"
+        contentEditable={busy ? false : "plaintext-only"}
+        suppressContentEditableWarning
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || busy) return;
+          if (e.key === "Escape") {
+            e.preventDefault();
+            cancelled.current = true;
+            cancel();
+          } else if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={(e) => {
+          if (cancelled.current || busy) return;
+          const text = e.currentTarget.innerText.trim();
+          if (text) submit(text);
+          else cancel();
+        }}
+      />
+      {busy && <small role="status">保存中…</small>}
+      {error && <small role="alert">{error} 点击文字可继续修改。</small>}
     </div>
   );
 }

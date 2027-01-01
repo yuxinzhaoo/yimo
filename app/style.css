@@ -545,3 +545,8 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .memory-fields .remove-line,.remove-check button:last-child,.memory-fields [role=alert] { color:#a02a3e; }
 .memory-fields [role=alert],.remove-check { flex-basis:100%; }
 .remove-check { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; }
+
+.new-memory { margin-left:38px; }
+.resume-body .new-memory [contenteditable] { display:block; min-height:1.9em; background:transparent; }
+.new-memory [contenteditable]:empty::before { content:"输入一条记忆…"; color:var(--muted); pointer-events:none; }
+.new-memory [role=alert] { color:#a02a3e; }
