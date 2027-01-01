@@ -2,6 +2,7 @@
 import { orderConnections } from "./connection-order";
 import { WorkspacePanel, FolderPicker, shareSelection } from "./workspace-panel";
 import { DrivePanel,DriveSync } from "./drive-panel";
+import {MemoryText} from "./memory-text";
 import {MemoryDrag} from "./memory-drag";
 import Brand from "./brand";
 import { projectOf, projectBody, repeatedConstraints, themes } from "../../packages/memory-core/projects";
@@ -1225,6 +1226,20 @@ function Library({ user }: { user: User | null }) {
     (r) => r.space === "personal" || r.space === "work",
   );
   scoped.sort((a,b)=>(ranks.get(a.id)??-1)-(ranks.get(b.id)??-1));
+  async function commit(row:Memory,values?:Pick<Memory,"title"|"content">){
+    const core=local?localClient:memoryCore(postgres(db!));
+    const key={id:local?Number(row.id):row.id,version:row.version};
+    if(values){
+      const saved=await core.save({...key,...values,category:row.category,space:row.space,
+        type:classify(row),tags:row.tags??[],core_override:row.core_override??"auto"});
+      set(old=>old.map(r=>r.id===row.id?{...saved,id:row.id}:r));
+    }else{
+      await core.forget(key);
+      set(old=>old.filter(r=>r.id!==row.id));
+    }
+    revision.current++;
+    setNotice(values?"已保存修改":"已删除记忆");
+  }
   async function move(row:Memory,category:string,before?:string){
     if(edit||saving)return;
     const list=scoped.filter(r=>r.id!==row.id&&!projectOf(r.memory_key));
@@ -1456,7 +1471,7 @@ function Library({ user }: { user: User | null }) {
                 </p>
               </div>
               {notice && <p role="status" className="memory-notice">{notice}</p>}
-              <Profile rows={scoped} open={begin} editor={editor} edit={edit} busy={saving} move={move}/>
+              <Profile commit={commit} rows={scoped} open={begin} editor={editor} edit={edit} busy={saving} move={move}/>
               {!scoped.length && !reviews.length && <div className="empty-library">
                 <button onClick={() => go(1)}>从助手导入记忆 →</button>
               </div>}
@@ -1515,8 +1530,9 @@ function Library({ user }: { user: User | null }) {
 
 function Profile({
   rows,
-  open, edit, editor, busy, move,
+  open, edit, editor, busy, move, commit,
 }: {
+  commit:(row:Memory,values?:Pick<Memory,"title"|"content">)=>Promise<void>;
   edit:Partial<Memory>|null;
   editor:React.ReactNode;
   busy:boolean;
@@ -1564,11 +1580,7 @@ function Profile({
               {entries.map(row=>edit?.id===row.id?editor:(
                 <article key={row.id} data-entry={row.id}>
                 <MemoryDrag disabled={busy||!!edit} label={row.title} move={(category,before)=>move(row,category,before)}/>
-                <button className="memory-line" disabled={busy||!!edit} onClick={() => open(row)}>
-                  <span className="edit-mark">编辑</span>
-                  {row.title !== heading && <strong>{row.title} · </strong>}
-                  {row.content}
-                </button>
+                <MemoryText row={row} heading={heading} disabled={busy||!!edit} commit={commit}/>
                 </article>
               ))}
               {edit&&!edit.id&&edit.category===heading ? editor :

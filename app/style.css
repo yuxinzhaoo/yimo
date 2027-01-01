@@ -379,7 +379,7 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
 .resume-body dt { font-weight: 600; }
 .resume-body dd { margin: 0; min-width: 0; }
 .resume-body dd span { color: #7fb6a8; }
-.resume-body button:not(.memory-editor button) {
+.resume-body button:not(.memory-editor button, .memory-fields button) {
   display: block;
   padding: 0;
   border: none;
@@ -388,7 +388,7 @@ dialog select { display: block; width: 100%; margin: 8px 0; }
   overflow-wrap: anywhere;
   width: 100%;
 }
-.resume-body button:not(.memory-editor button) + button { margin-top: 12px; }
+.resume-body button:not(.memory-editor button, .memory-fields button) + button { margin-top: 12px; }
 @media (max-width: 540px) {
   .resume-body > div { grid-template-columns: 1fr; gap: 8px; padding: 16px 0; }
 }
@@ -464,8 +464,8 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .resume-body { margin: 0 6%; }
 .resume-body dt { color: var(--teal); }
 .resume-body dt::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 10px 2px 0; background: var(--orange); }
-.resume-body button:not(.memory-editor button) { line-height: 1.9; border-radius: 6px; }
-.resume-body button:not(.memory-editor button):hover { box-shadow: 0 0 0 6px var(--mint); }
+.resume-body button:not(.memory-editor button, .memory-fields button) { line-height: 1.9; border-radius: 6px; }
+.resume-body button:not(.memory-editor button, .memory-fields button):hover { box-shadow: 0 0 0 6px var(--mint); }
 .empty-library { padding: 32px 6% 40px; }
 .empty-library p { margin: 0 0 20px; color: var(--muted); }
 .fact-queue article.sensitive { background: #fff7f4; padding-right: 12px; }
@@ -518,8 +518,6 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 
 .memory-notice { margin: 16px 6% 0; color: var(--teal); }
 .resume-body .add-memory { width: fit-content; color: var(--teal); font-size: 14px; font-weight: 600; }
-.resume-body .edit-mark { float: right; margin-left: 16px; font-size: 13px; color: var(--teal); }
-.resume-body .memory-line { display: flow-root; }
 .memory-editor { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: white; margin: 10px 0; }
 .memory-editor fieldset { margin: 0; padding: 0; min-width: 0; border: none; }
 .memory-editor textarea { resize: vertical; line-height: 1.6; }
@@ -529,7 +527,6 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 
 .resume-body [data-entry] { display:flex; gap:8px; align-items:flex-start; margin-bottom:12px; min-width:0; }
 .resume-body [data-entry] .memory-grip { touch-action:none; cursor:grab; width:30px; flex:none; text-align:center; color:var(--teal); user-select:none; }
-.resume-body [data-entry] .memory-line { margin:0; min-width:0; flex:1; }
 .resume-body .moving { opacity:.45; }
 .resume-body .drop-group { background:var(--mint); }
 .resume-body .drop-here { outline:0; box-shadow:0 -3px var(--teal); }
@@ -537,3 +534,14 @@ pre { color: var(--ink); border: 1px solid var(--line); font-size: 14px; line-he
 .memory-editor .bar { display:flex; flex-wrap:wrap; }
 .memory-editor .bar small { flex-basis:100%; }
 .memory-editor textarea { field-sizing:content; min-height:5em; }
+
+.resume-body .memory-fields { display:flex; flex:1; flex-wrap:wrap; min-width:0; align-items:flex-start; gap:6px 12px; }
+.memory-text { flex:1; min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.9; }
+.resume-body dd .memory-text span { color:inherit; }
+.memory-text [contenteditable] { cursor:text; outline:none; caret-color:var(--teal); }
+.memory-text [contenteditable]:focus { background:var(--mint); }
+.memory-text [contenteditable]:empty { display:inline-block; min-width:3em; min-height:1em; }
+.memory-fields button { padding:3px 6px; font-size:14px; background:transparent; border:0; margin:0; }
+.memory-fields .remove-line,.remove-check button:last-child,.memory-fields [role=alert] { color:#a02a3e; }
+.memory-fields [role=alert],.remove-check { flex-basis:100%; }
+.remove-check { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; }
